@@ -1,0 +1,85 @@
+-- フレームの規格を補完する(issue #171)
+-- 目的:
+--   フレームの適合判定に使う規格のうち、
+--   メーカー公式の原文で確認できたものを登録する
+-- 対象:
+--   364 Argon 18 Nitrogen Pro Frameset: max_rotor_diameter_mm
+--   534 Basso SV Frame Kit: 追加なし
+--   539 Winspace M6 Frameset: 追加なし
+-- 方針:
+--   - メーカー公式の原文に明記された値だけを登録する
+--   - 既存の語彙だけを使い、原文から値を決められないものは
+--     推測で埋めない
+--   - 既存値を壊さないよう INSERT OR IGNORE にする
+--   - 未登録の値は理由と出典を末尾に記録する
+-- 確認日: 2026-11-27
+-- 出典:
+--   364 Argon 18 Nitrogen Pro 組立ガイド(2026-05-05)
+--     https://storage.googleapis.com/argon18craft/files/Assembly-Guides/2025/NITROGEN_NITROGEN-PRO_Assembly-Guide_383A_384A-B_2026-05-05.pdf
+--     p.6 "Rear brake - 140/160mm disc rotors"
+--          "Front brake - 140/160mm disc rotors"
+--     → 前後とも上限160mmのため、フレームの最大ローター径160を登録する
+--     *同ページのヘッドセットはベアリング寸法のみで、
+--       コラム規格そのものの明記はない
+--       "Top Bearing: 40.5mm x 49.5mm x 6.5mm x 45° x 45°"
+--       "Bottom Bearing: 34.1mm x 46.8mm x 7mm x 45° x 45°"
+--     *フロントアクスルは全長のみで、ハブ幅100mmの明記はない
+--       "Front Thru Axle M12 x P1.5 x 119mm Axle"
+--   534 Basso SV 公式ヘッドセット製品ページ(2025年モデル以降)
+--     https://bassobikes.com/en/bike-parts/components/Headset/microtech-headset-integrated-cables-solid-oil
+--     "Compatibility: ... SV from 2025 ..."
+--     "Dimensions: Upper: 52x42x7 45° / Lower: 52x40x8 45°"
+--     → ベアリング寸法のみで、コラム規格の明記はない
+--   539 Winspace M6 公式カタログ(製品ページ内のスペック表画像)
+--     https://www.winspace.cc/products/m6
+--     "Headset 1-1/2""
+--     "Axles Front: M12xP1.0x114L / Rear: M12xP1.0x163L"
+--     → ヘッドセット径とアクスル全長のみで、
+--       コラム規格・ハブ幅の明記はない
+-- 未登録の規格:
+--   公式にハブ幅・コラム規格の明記が無いため、
+--   次の6項目は未登録にする
+--   364 Argon 18 Nitrogen Pro Frameset
+--     steerer_standard: 公式ガイドはヘッドセットのベアリング寸法だけを
+--       記載し、
+--       コラム径・テーパー規格を明記していない
+--     front_axle: 公式ガイドはアクスル全長119mmだけを記載し、
+--       ハブ幅100mmを明記していない
+--   534 Basso SV Frame Kit
+--     steerer_standard: 専用コックピット(ステム)を占有するため判定には使わないが、
+--       規格としても未登録にする（公式ヘッドセットページはベアリング寸法だけを
+--       記載し、コラム規格を明記していない）
+--   539 Winspace M6 Frameset
+--     steerer_standard: 公式カタログはヘッドセット径1-1/2"だけを記載し、
+--       コラム径・テーパー規格を明記していない
+--     front_axle: 公式カタログはアクスル全長114Lだけを記載し、
+--       ハブ幅100mmを明記していない
+--     rear_axle: 公式カタログはアクスル全長163Lだけを記載し、
+--       ハブ幅142mmを明記していない
+-- 未登録の最大ローター径(登録前13件のうち12件が未登録):
+--     8 Giant Propel Advanced SL: 公式ページ・スペックPDFに最大径の明記なし
+--     9 Scott Foil RC: 公式マニュアルは前最大180mm・後最大160mmで前後が異なる
+--     10 Wilier Filante SLR: 公式ページに最大径の明記なし
+--     13 Merida Scultura:
+--       公式ページの160mmは完成車のローター仕様で最大径ではない
+--     14 Colnago V4Rs:
+--       公式ページの160/140mmは完成車のローター仕様で最大径ではない
+--     18 Trek Madone SLR Gen 8 Frameset: 公式FAQは前180mm・後160mmで前後が異なる
+--     20 Specialized S-Works Aethos Frameset:
+--       公式ページ・マニュアルに最大径の明記なし
+--     23 Scott Addict RC Ultimate Frameset:
+--       公式マニュアルは前最大180mm・後最大160mmで前後が異なる
+--     24 Wilier Verticale SLR Frameset: 公式ページに最大径の明記なし
+--     363 LOOK 795 Blade RS 3 Frameset:
+--       公式ページの160/140mmは完成車のローター仕様で最大径ではない
+--     534 Basso SV Frame Kit: 公式ページに最大径の明記なし
+--     539 Winspace M6 Frameset: 公式ページに最大径の明記なし
+-- 登録件数: 1件
+
+PRAGMA foreign_keys = ON;
+
+-- 364 Argon 18 Nitrogen Pro の最大ローター径(前後とも160mm)
+INSERT OR IGNORE INTO part_specifications (part_id, spec_key, spec_value, created_at, updated_at)
+SELECT p.id, 'max_rotor_diameter_mm', '160', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+FROM (VALUES (364)) AS v
+JOIN parts p ON p.id = v.column1;

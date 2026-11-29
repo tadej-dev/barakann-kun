@@ -122,22 +122,45 @@ const CATEGORIES: CategoryRow[] = [
     {id: PEDAL_CATEGORY_ID, key: "pedal"},
 ]
 
+// フレームに登録する規格一式(必須・条件付き・任意・重量の内訳)
+const FRAME_SPECS: Record<string, string> = {
+    wheel_diameter: "700C",
+    bb_standard: "bsa",
+    brake_mount: "flat_mount",
+    max_tire_width_mm: "32",
+    cockpit_interface: "standard_1_1_8",
+    cockpit_connection: "integrated_only",
+    seatpost_diameter_mm: "27.2",
+    steerer_standard: "tapered_1_1_8_1_5",
+    max_rotor_diameter_mm: "160",
+    cockpit_replaceable: "true",
+    weight_scope: "frame_and_fork",
+    frame_weight_g: "800",
+    fork_weight_g: "400",
+    weight_source: "official",
+    front_axle: "12x100",
+}
+
+// 指定IDのフレームに規格一式を追加する(除外する規格キーを指定できる)
+function addFrameSpecs(data: AuditData, partId: number, excludedKeys: string[] = []): void {
+    for (const [specKey, specValue] of Object.entries(FRAME_SPECS)) {
+        // 除外指定のある規格は追加しない
+        if (excludedKeys.includes(specKey)) continue
+        data.specifications.push({part_id: partId, spec_key: specKey, spec_value: specValue})
+    }
+}
+
 // 失敗も通知もない最小の監査データ(フレーム1件)を作る
 function createValidData(): AuditData {
-    return {
+    const data: AuditData = {
         parts: [createPart(1, FRAME_CATEGORY_ID)],
         categories: CATEGORIES.map((category) => ({...category})),
         blockedCategories: [],
         includedItems: [],
-        specifications: [
-            {part_id: 1, spec_key: "weight_scope", spec_value: "frame_and_fork"},
-            {part_id: 1, spec_key: "frame_weight_g", spec_value: "800"},
-            {part_id: 1, spec_key: "fork_weight_g", spec_value: "400"},
-            {part_id: 1, spec_key: "weight_source", spec_value: "official"},
-            {part_id: 1, spec_key: "steerer_standard", spec_value: "tapered_1_1_8_1_5"},
-            {part_id: 1, spec_key: "front_axle", spec_value: "12x100"},
-        ],
+        specifications: [],
     }
+    addFrameSpecs(data, 1)
+    return data
 }
 
 // 規格値の検査用に、指定カテゴリーのパーツと規格を追加する
@@ -430,6 +453,284 @@ describe("マスターデータ監査", () => {
         )
     })
 
+    // フレームの必須規格6種が未登録ならすべて失敗になる
+    it("フレームの必須規格の欠落を失敗として検出", () => {
+        const data = createValidData()
+        const requiredKeys = [
+            "wheel_diameter",
+            "bb_standard",
+            "brake_mount",
+            "max_tire_width_mm",
+            "cockpit_interface",
+            "cockpit_connection",
+        ]
+        data.specifications = data.specifications.filter(
+            (row) => !requiredKeys.includes(row.spec_key),
+        )
+
+        const result = audit(data)
+
+        expect(result.failures).toEqual([
+            "[フレームの必須規格なし] パーツ1(id 1) はホイール径(wheel_diameter)が未登録",
+            "[フレームの必須規格なし] パーツ1(id 1) はBB規格(bb_standard)が未登録",
+            "[フレームの必須規格なし] パーツ1(id 1) はブレーキマウント(brake_mount)が未登録",
+            "[フレームの必須規格なし] パーツ1(id 1) は最大タイヤ幅(max_tire_width_mm)が未登録",
+            "[フレームの必須規格なし] パーツ1(id 1) はコックピット接続規格(cockpit_interface)が" +
+                "未登録",
+            "[フレームの必須規格なし] パーツ1(id 1) はコックピット接続方式(cockpit_connection)が" +
+                "未登録",
+        ])
+    })
+
+    // シートポスト径が無く、シートポストも占有していなければ失敗になる
+    it("シートポスト径の欠落を失敗として検出", () => {
+        const data = createValidData()
+        data.specifications = data.specifications.filter(
+            (row) => row.spec_key !== "seatpost_diameter_mm",
+        )
+
+        const result = audit(data)
+
+        expect(result.failures).toContain(
+            "[フレームの規格なし] パーツ1(id 1) はシートポスト径(seatpost_diameter_mm)が" +
+                "未登録で、シートポストも占有していない",
+        )
+    })
+
+    // ステアラ規格が無く、ステムも占有していなければ通知だけにする
+    it("ステアラ規格の欠落は通知だけにする", () => {
+        const data = createValidData()
+        data.specifications = data.specifications.filter(
+            (row) => row.spec_key !== "steerer_standard",
+        )
+
+        const result = audit(data)
+
+        expect(result.failures).toEqual([])
+        expect(result.notices).toEqual([
+            "[ステアラ規格なし] パーツ1(id 1) はステアラ規格(steerer_standard)が" +
+                "未登録で、コラム径の適合を確認できない",
+        ])
+    })
+
+    // 専用シートポストを占有していればシートポスト径の欠落を指摘しない
+    it("専用シートポストを占有していればシートポスト径の欠落を指摘しない", () => {
+        const data = createValidData()
+        data.specifications = data.specifications.filter(
+            (row) => row.spec_key !== "seatpost_diameter_mm",
+        )
+        data.blockedCategories.push(
+            {part_id: 1, category_id: SEATPOST_CATEGORY_ID},
+        )
+        data.includedItems.push({
+            part_id: 1,
+            item_name: "専用シートポスト",
+            included_category_id: SEATPOST_CATEGORY_ID,
+            weight: 200,
+        })
+
+        const result = audit(data)
+
+        expect(result.failures).toEqual([])
+    })
+
+    // 専用ステムを占有していてもシートポスト径の欠落は失敗にする
+    it("専用ステムを占有していてもシートポスト径の欠落は失敗にする", () => {
+        const data = createValidData()
+        data.specifications = data.specifications.filter(
+            (row) => row.spec_key !== "seatpost_diameter_mm",
+        )
+        data.blockedCategories.push({part_id: 1, category_id: STEM_CATEGORY_ID})
+        data.includedItems.push({
+            part_id: 1,
+            item_name: "専用ステム",
+            included_category_id: STEM_CATEGORY_ID,
+            weight: 300,
+        })
+
+        const result = audit(data)
+
+        expect(result.failures).toHaveLength(1)
+        expect(result.failures[0]).toContain("seatpost_diameter_mm")
+    })
+
+    // 交換できない専用ステムを固定で同梱していればステアラ規格の欠落を通知しない
+    it("交換できない専用ステムを同梱していればステアラ規格の欠落を通知しない", () => {
+        const data = createValidData()
+        data.specifications = data.specifications.filter(
+            (row) =>
+                row.spec_key !== "steerer_standard" &&
+                row.spec_key !== "cockpit_replaceable",
+        )
+        data.blockedCategories.push({part_id: 1, category_id: STEM_CATEGORY_ID})
+        data.includedItems.push({
+            part_id: 1,
+            item_name: "専用ステム",
+            included_category_id: STEM_CATEGORY_ID,
+            weight: 300,
+        })
+
+        const result = audit(data)
+
+        // ステアラ規格以外の通知（コックピット交換可否）は対象外
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[ステアラ規格なし]"))).toEqual([])
+    })
+
+    // 専用シートポストを占有していてもステアラ規格の欠落は通知する
+    it("専用シートポストを占有していてもステアラ規格の欠落は通知する", () => {
+        const data = createValidData()
+        data.specifications = data.specifications.filter(
+            (row) => row.spec_key !== "steerer_standard",
+        )
+        data.blockedCategories.push(
+            {part_id: 1, category_id: SEATPOST_CATEGORY_ID},
+        )
+        data.includedItems.push({
+            part_id: 1,
+            item_name: "専用シートポスト",
+            included_category_id: SEATPOST_CATEGORY_ID,
+            weight: 200,
+        })
+
+        const result = audit(data)
+
+        expect(result.notices).toHaveLength(1)
+        expect(result.notices[0]).toContain("steerer_standard")
+    })
+
+    // 専用ステムを同梱していても交換できるならステアラ規格の欠落を通知する
+    it("交換できる専用ステムならステアラ規格の欠落を通知する", () => {
+        const data = createValidData()
+        data.specifications = data.specifications.filter(
+            (row) => row.spec_key !== "steerer_standard",
+        )
+        data.blockedCategories.push({part_id: 1, category_id: STEM_CATEGORY_ID})
+        data.includedItems.push({
+            part_id: 1,
+            item_name: "専用ステム",
+            included_category_id: STEM_CATEGORY_ID,
+            weight: 300,
+        })
+
+        const result = audit(data)
+
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[ステアラ規格なし]"))).toHaveLength(1)
+    })
+
+    // 接続方式が一体型専用でなければ、専用ステムを同梱していても通知する
+    it("一体型専用でないフレームはステアラ規格の欠落を通知する", () => {
+        const data = createValidData()
+        data.specifications = data.specifications
+            .filter((row) => row.spec_key !== "steerer_standard")
+            .map((row) => row.spec_key === "cockpit_connection"
+                ? {...row, spec_value: "either"}
+                : row)
+        data.specifications = data.specifications.filter(
+            (row) => row.spec_key !== "cockpit_replaceable",
+        )
+        data.blockedCategories.push({part_id: 1, category_id: STEM_CATEGORY_ID})
+        data.includedItems.push({
+            part_id: 1,
+            item_name: "専用ステム",
+            included_category_id: STEM_CATEGORY_ID,
+            weight: 300,
+        })
+
+        const result = audit(data)
+
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[ステアラ規格なし]"))).toHaveLength(1)
+    })
+
+    // 専用パーツを占有していれば規格の欠落を指摘しない
+    it("専用パーツを占有していれば規格の欠落を指摘しない", () => {
+        const data = createValidData()
+        data.specifications = data.specifications.filter(
+            (row) =>
+                row.spec_key !== "seatpost_diameter_mm" &&
+                row.spec_key !== "steerer_standard" &&
+                row.spec_key !== "cockpit_replaceable",
+        )
+        data.blockedCategories.push(
+            {part_id: 1, category_id: SEATPOST_CATEGORY_ID},
+            {part_id: 1, category_id: STEM_CATEGORY_ID},
+        )
+        data.includedItems.push(
+            {
+                part_id: 1,
+                item_name: "専用シートポスト",
+                included_category_id: SEATPOST_CATEGORY_ID,
+                weight: 200,
+            },
+            {
+                part_id: 1,
+                item_name: "専用ステム",
+                included_category_id: STEM_CATEGORY_ID,
+                weight: 300,
+            },
+        )
+
+        const result = audit(data)
+
+        expect(result.failures).toEqual([])
+        // ステム占有によりコックピット交換可否の通知だけが出る
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[ステアラ規格なし]") ||
+            notice.startsWith("[シートポスト") ||
+            notice.startsWith("[フレームの規格なし]"))).toEqual([])
+    })
+
+    // 最大ローター径は任意規格のため未登録でも通知だけにする
+    it("最大ローター径の未登録は通知だけにする", () => {
+        const data = createValidData()
+        data.specifications = data.specifications.filter(
+            (row) => row.spec_key !== "max_rotor_diameter_mm",
+        )
+
+        const result = audit(data)
+
+        expect(result.failures).toEqual([])
+        expect(result.notices).toEqual([
+            "[最大ローター径なし] パーツ1(id 1) は最大ローター径(max_rotor_diameter_mm)が" +
+                "未登録（任意規格）",
+        ])
+    })
+
+    // ステムを占有するフレームで交換可否が未登録なら通知だけにする
+    it("ステム占有時のコックピット交換可否の未登録は通知だけにする", () => {
+        const occupied = createValidData()
+        occupied.specifications = occupied.specifications.filter(
+            (row) => row.spec_key !== "cockpit_replaceable",
+        )
+        occupied.blockedCategories.push({part_id: 1, category_id: STEM_CATEGORY_ID})
+        occupied.includedItems.push({
+            part_id: 1,
+            item_name: "専用ステム",
+            included_category_id: STEM_CATEGORY_ID,
+            weight: 300,
+        })
+
+        const occupiedResult = audit(occupied)
+
+        expect(occupiedResult.failures).toEqual([])
+        expect(occupiedResult.notices).toEqual([
+            "[コックピット交換可否なし] パーツ1(id 1) はステムを占有するが、" +
+                "cockpit_replaceable が未登録",
+        ])
+
+        const notOccupied = createValidData()
+        notOccupied.specifications = notOccupied.specifications.filter(
+            (row) => row.spec_key !== "cockpit_replaceable",
+        )
+
+        const notOccupiedResult = audit(notOccupied)
+
+        // ステムを占有していなければ標準ステムを選べるため通知しない
+        expect(notOccupiedResult.notices).toEqual([])
+    })
+
     // フロントフォーク込みの重量で内訳の合計が一致しなければ失敗になる
     it("重量の内訳の合計が一致しない場合は失敗として検出", () => {
         const data = createValidData()
@@ -547,10 +848,11 @@ describe("マスターデータ監査", () => {
     // フロントフォーク規格・重量の範囲の未登録は進捗として通知に回す
     it("フロントフォーク規格と重量の範囲の未登録は通知として集める", () => {
         const data = createValidData()
-        data.specifications = data.specifications.filter(
-            (row) => row.spec_key !== "steerer_standard" && row.spec_key !== "front_axle",
-        )
+        // 1台目はフロントアクスル規格だけを消す
+        data.specifications = data.specifications.filter((row) => row.spec_key !== "front_axle")
         data.parts.push(createPart(2, FRAME_CATEGORY_ID, {model_name: "別モデル"}))
+        // 2台目は重量の範囲と内訳を持たせない
+        addFrameSpecs(data, 2, ["weight_scope", "frame_weight_g", "fork_weight_g", "weight_source"])
 
         const result = audit(data)
 
@@ -595,16 +897,17 @@ describe("マスターデータ監査(SQL結合)", () => {
     it("実データの付属品欠落の通知は microSHIFT 369 の6件だけ", () => {
         const {sqlite} = createSqliteD1()
         applyMigrations(sqlite)
-
         const result = audit(loadAuditData(sqlite))
+        // フレームの規格に関する通知と区別するため付属品の通知だけを抜き出す
+        const notices = result.notices.filter((notice) => notice.startsWith("[付属品なし]"))
 
-        expect(result.notices).toHaveLength(6)
-        for (const notice of result.notices) {
+        expect(notices).toHaveLength(6)
+        for (const notice of notices) {
             expect(notice).toContain(
                 "microSHIFT Sword Mechanical Disc Groupset 2x10(id 369)",
             )
         }
-        const categories = result.notices.map((notice) =>
+        const categories = notices.map((notice) =>
             Number(notice.match(/カテゴリ (\d+)/)?.[1]))
         expect(categories).toEqual([3, 4, 5, 6, 7, 8])
         sqlite.close()
@@ -624,6 +927,92 @@ describe("マスターデータ監査(SQL結合)", () => {
 
         expect(result.failures).toContain(
             "[付属品なし] Cervelo S5(id 1) はカテゴリ 19 を占有するが、対応する同梱品がない",
+        )
+        sqlite.close()
+    })
+
+    // 実データの規格と通知件数が既知の状態のまま
+    it("実データの規格と通知件数は既知の値のまま", () => {
+        const {sqlite} = createSqliteD1()
+        applyMigrations(sqlite)
+        const data = loadAuditData(sqlite)
+        const result = audit(data)
+
+        // 0083で364の最大ローター径を160として登録済み
+        const frame364Rotor = data.specifications.find(
+            (row) => row.part_id === 364 && row.spec_key === "max_rotor_diameter_mm",
+        )
+        expect(frame364Rotor?.spec_value).toBe("160")
+        // 失敗は0件で、通知は既知の分類ごとの件数に一致する
+        expect(result.failures).toEqual([])
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[最大ローター径なし]"))).toHaveLength(12)
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[ステアラ規格なし]"))).toHaveLength(2)
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[コックピット交換可否なし]"))).toHaveLength(6)
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[付属品なし]"))).toHaveLength(6)
+        sqlite.close()
+    })
+
+    // 実データのフレームから必須規格を消すと失敗として検出する
+    it("フレームの必須規格を消すと失敗になる", () => {
+        const {sqlite} = createSqliteD1()
+        applyMigrations(sqlite)
+        const data = loadAuditData(sqlite)
+        // Cervelo S5(id 1)のBB規格だけを消す
+        data.specifications = data.specifications.filter(
+            (row) => !(row.part_id === 1 && row.spec_key === "bb_standard"),
+        )
+
+        const result = audit(data)
+
+        expect(result.failures).toContain(
+            "[フレームの必須規格なし] Cervelo S5(id 1) はBB規格(bb_standard)が未登録",
+        )
+        sqlite.close()
+    })
+
+    // 実データのフレームから条件付き規格を消すと失敗として検出する
+    it("シートポストを占有しないフレームの規格欠落は失敗になる", () => {
+        const {sqlite} = createSqliteD1()
+        applyMigrations(sqlite)
+        const data = loadAuditData(sqlite)
+        // シートポストを占有せず、シートポスト径が登録済みのフレームを1件選ぶ
+        const seatpostBlockedIds = new Set(
+            data.blockedCategories
+                .filter((row) => row.category_id === SEATPOST_CATEGORY_ID)
+                .map((row) => row.part_id),
+        )
+        const frameIds = new Set(
+            data.parts
+                .filter((part) => part.category_id === FRAME_CATEGORY_ID)
+                .map((part) => part.id),
+        )
+        const seatpostSpecIds = new Set(
+            data.specifications
+                .filter((row) => row.spec_key === "seatpost_diameter_mm")
+                .map((row) => row.part_id),
+        )
+        const target = data.parts.find(
+            (part) =>
+                frameIds.has(part.id) &&
+                !seatpostBlockedIds.has(part.id) &&
+                seatpostSpecIds.has(part.id),
+        )
+
+        expect(target).toBeDefined()
+        // 対象フレームのシートポスト径だけを消す
+        data.specifications = data.specifications.filter(
+            (row) => !(row.part_id === target!.id && row.spec_key === "seatpost_diameter_mm"),
+        )
+
+        const result = audit(data)
+
+        expect(result.failures).toContain(
+            `[フレームの規格なし] ${target!.name}(id ${target!.id}) は` +
+                "シートポスト径(seatpost_diameter_mm)が未登録で、シートポストも占有していない",
         )
         sqlite.close()
     })
@@ -669,7 +1058,7 @@ describe("マスターデータ監査(SQL結合)", () => {
 
         const result = audit(loadAuditData(sqlite))
 
-        // フォーク規格が未登録のフレームは3件、重量の範囲が未登録は0件
+        // コラム規格を登録できない3フレームが残るため3件、重量の範囲が未登録は0件
         expect(result.progress.framesWithoutForkSpecs).toHaveLength(3)
         expect(result.progress.framesWithoutWeightScope).toHaveLength(0)
         expect(result.failures).toEqual([])
