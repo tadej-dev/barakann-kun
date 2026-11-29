@@ -859,7 +859,7 @@ INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, pr
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (763, 1, 2, 'Cannondale SuperSix EVO Hi-MOD Frameset (Gen 5)', 'Cannondale SuperSix EVO Hi-MOD Frameset', NULL, 670000, '2026-10-05 00:00:00', 1188, 'Cannondale公式(C1133GU, Gen 5)。価格はページ内JSON-LD(JPY)。重量はフレーム＋フロントフォークの合計(フレーム789g＋フォーク399g、56cm・塗装済み)。BSA 68mm、flat mount、UDH、Deltaステアラー、タイヤ最大32mm。C1 Aero 40 Carbon V2(Ti)シートポストとAeroボトル/ケージ付属。 重量はフレーム＋フロントフォークの合計(フレーム789g＋フォーク399g、56cm・塗装済み)。重量の出典: メーカー公式。', NULL, 'Gen 5', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (764, 1, 2, 'Cannondale SuperSix EVO LAB71 Frameset (Gen 5)', 'Cannondale SuperSix EVO LAB71 Frameset', NULL, 890000, '2026-10-05 00:00:00', 1133, 'Cannondale公式(C1102GU, Gen 5)。価格はページ内JSON-LD(JPY)。重量はフレーム＋フロントフォークの合計(フレーム755g＋フォーク378g、56cm・塗装済み)。BSA 68mm、flat mount、UDH、Deltaステアラー、タイヤ最大32mm。C1 Aero 40 Carbon V2(Ti)シートポストとAeroボトル/ケージ付属。 重量はフレーム＋フロントフォークの合計(フレーム755g＋フォーク378g、56cm・塗装済み)。重量の出典: メーカー公式。', NULL, 'Gen 5', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 
--- part_specifications (2591件)
+-- part_specifications (2592件)
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (1, 129, 'wheel_diameter', '700C', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2, 129, 'tire_width_mm', '25', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3, 130, 'wheel_diameter', '700C', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -3451,6 +3451,7 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (7500, 155, 'max_rim_inner_width_mm', '23', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (7504, 414, 'bb_shell_width_mm', '68,73,83,100', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (7505, 415, 'bb_shell_width_mm', '86.5', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (8380, 364, 'max_rotor_diameter_mm', '160', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 
 -- part_included_items (244件)
 INSERT INTO part_included_items (id, part_id, item_name, quantity, included_category_id, price, is_set_component, weight, created_at, updated_at) VALUES (1, 87, 'ステム', 1, 17, NULL, 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);

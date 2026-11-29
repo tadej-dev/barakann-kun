@@ -15,10 +15,16 @@
 //   9. 重量にフロントフォークを含むフレームの内訳・出典の欠落と合計不一致
 //   10. 同じプラットフォーム内で専用パーツの付属品の有無が不揃い
 //   11. フレームの占有カテゴリに同梱品がない(ハンドル・ステムは1組)
+//   12. フレームの必須規格(ホイール径・BB規格など)が未登録
+//   13. フレームのシートポスト径が無く、専用シートポストの占有もない
 // 通知だけにするもの(exit 0):
 //   1. フレーム以外の占有カテゴリに対応する同梱品がない(一覧を表示)
 //   2. フロントフォークの規格が未登録のフレーム(件数のみ)
 //   3. 重量の範囲が未登録のフレーム(件数のみ)
+//   4. フレームの最大ローター径が未登録(任意規格)
+//   5. ステムを占有するフレームのコックピット交換可否が未登録
+//   6. ステアラ規格が無く、専用ステムの占有もないフレーム
+//      (公式資料に規格の記載が無い場合があるため失敗にしない)
 // 使い方(api ディレクトリで): npm run master:audit
 
 import { execFileSync } from "node:child_process";
@@ -45,6 +51,34 @@ const REQUIRED_SPECS = [
     {category: "groupset", key: "chainring_count", label: "チェーンリング枚数"},
     // ブレーキキャリパー
     {category: "brake_caliper", key: "brake_mount", label: "ブレーキマウント"},
+];
+
+// フレームに必ず登録する規格(規格キー・表示名)
+// 欠落するとホイール・コンポーネントの適合判定ができない
+const FRAME_REQUIRED_SPECS = [
+    // ホイール径
+    {key: "wheel_diameter", label: "ホイール径"},
+    // BB規格
+    {key: "bb_standard", label: "BB規格"},
+    // ブレーキマウント
+    {key: "brake_mount", label: "ブレーキマウント"},
+    // 最大タイヤ幅
+    {key: "max_tire_width_mm", label: "最大タイヤ幅"},
+    // コックピットの接続規格
+    {key: "cockpit_interface", label: "コックピット接続規格"},
+    // コックピットの接続方式
+    {key: "cockpit_connection", label: "コックピット接続方式"},
+];
+
+// 規格が無い場合に専用パーツの占有で代替できるフレームの規格(欠落は失敗)
+const FRAME_CONDITIONAL_SPECS = [
+    // シートポスト径(専用シートポストを占有)
+    {
+        key: "seatpost_diameter_mm",
+        label: "シートポスト径",
+        category: "seatpost",
+        categoryLabel: "シートポスト",
+    },
 ];
 
 // 単一の許可語彙を表す検査定義
@@ -500,6 +534,24 @@ function createBlockedCategoryMap(blockedCategories) {
     return blockedByPart;
 }
 
+// パーツごとの占有カテゴリーをキーで引ける表を作る
+function createBlockedCategoryKeyMap(blockedCategories, categoryKeyById) {
+    const keysByPart = new Map();
+
+    for (const row of blockedCategories) {
+        const categoryKey = categoryKeyById.get(row.category_id);
+        // カテゴリー行がない占有は参照先なしの検査で報告する
+        if (categoryKey === undefined) continue;
+        // パーツごとの集合をまだ作っていなければ作る
+        if (!keysByPart.has(row.part_id)) {
+            keysByPart.set(row.part_id, new Set());
+        }
+        keysByPart.get(row.part_id).add(categoryKey);
+    }
+
+    return keysByPart;
+}
+
 // パーツごとの同梱品行をまとめる
 function createIncludedItemsMap(includedItems) {
     const itemsByPart = new Map();
@@ -840,6 +892,117 @@ function collectMissingRequiredSpecs(parts, categoryKeyById, specsByPart) {
     return findings;
 }
 
+// フレームの必須規格が未登録のものを失敗として集める
+function collectMissingFrameSpecs(frames, specsByPart) {
+    const findings = [];
+
+    for (const frame of frames) {
+        const frameSpecs = specsByPart.get(frame.id) ?? new Map();
+
+        for (const requirement of FRAME_REQUIRED_SPECS) {
+            // 未登録の必須規格はホイール・コンポーネントの適合判定に使えない
+            if (!frameSpecs.has(requirement.key)) {
+                findings.push(
+                    `[フレームの必須規格なし] ${partLabel(frame, frame.id)}` +
+                        ` は${requirement.label}(${requirement.key})が未登録`,
+                );
+            }
+        }
+    }
+
+    return findings;
+}
+
+// 規格が無く専用パーツの占有もないフレームを失敗として集める
+function collectMissingFrameConditionalSpecs(frames, specsByPart, blockedKeysByPart) {
+    const findings = [];
+
+    for (const frame of frames) {
+        const frameSpecs = specsByPart.get(frame.id) ?? new Map();
+        const blockedKeys = blockedKeysByPart.get(frame.id) ?? new Set();
+
+        for (const requirement of FRAME_CONDITIONAL_SPECS) {
+            // 規格が登録済みなら標準パーツを選べる
+            if (frameSpecs.has(requirement.key)) continue;
+            // 専用パーツを占有していれば規格が無くても組み付けられる
+            if (blockedKeys.has(requirement.category)) continue;
+            findings.push(
+                `[フレームの規格なし] ${partLabel(frame, frame.id)}` +
+                    ` は${requirement.label}(${requirement.key})が未登録で、` +
+                    `${requirement.categoryLabel}も占有していない`,
+            );
+        }
+    }
+
+    return findings;
+}
+
+// ステアラ規格が無いフレームのうち、コラム径の確認が必要なものを通知として集める
+// コラム規格はメーカー公式に記載が無い場合があるため失敗にしない
+function collectFrameSteererNotices(frames, specsByPart, blockedKeysByPart) {
+    const notices = [];
+
+    for (const frame of frames) {
+        const frameSpecs = specsByPart.get(frame.id) ?? new Map();
+        // 規格が登録済みなら標準ステムを選べる
+        if (frameSpecs.has("steerer_standard")) continue;
+        const blockedKeys = blockedKeysByPart.get(frame.id) ?? new Set();
+        // 専用ステムを固定で同梱するフレームだけは、規格が無くても組み付けられる
+        if (
+            blockedKeys.has("stem") &&
+            frameSpecs.get("cockpit_replaceable") !== "true" &&
+            frameSpecs.get("cockpit_connection") === "integrated_only"
+        ) {
+            continue;
+        }
+
+        notices.push(
+            `[ステアラ規格なし] ${partLabel(frame, frame.id)}` +
+                " はステアラ規格(steerer_standard)が未登録で、コラム径の適合を確認できない",
+        );
+    }
+
+    return notices;
+}
+
+// 任意規格(最大ローター径)が未登録のフレームを通知として集める
+function collectFrameOptionalSpecNotices(frames, specsByPart) {
+    const notices = [];
+
+    for (const frame of frames) {
+        const frameSpecs = specsByPart.get(frame.id) ?? new Map();
+        // 任意規格は未登録でも適合判定の必須条件にしない
+        if (!frameSpecs.has("max_rotor_diameter_mm")) {
+            notices.push(
+                `[最大ローター径なし] ${partLabel(frame, frame.id)}` +
+                    " は最大ローター径(max_rotor_diameter_mm)が未登録（任意規格）",
+            );
+        }
+    }
+
+    return notices;
+}
+
+// ステムを占有するフレームでコックピットの交換可否が未登録のものを通知として集める
+function collectFrameCockpitNotices(frames, specsByPart, blockedKeysByPart) {
+    const notices = [];
+
+    for (const frame of frames) {
+        const frameSpecs = specsByPart.get(frame.id) ?? new Map();
+        // 交換可否が登録済みなら一体型かどうかを確認できる
+        if (frameSpecs.has("cockpit_replaceable")) continue;
+        const blockedKeys = blockedKeysByPart.get(frame.id) ?? new Set();
+        // ステムの占有が無ければ標準ステムを選べるため確認不要
+        if (!blockedKeys.has("stem")) continue;
+        notices.push(
+            `[コックピット交換可否なし] ${partLabel(frame, frame.id)}` +
+                " はステムを占有するが、cockpit_replaceable が未登録",
+        );
+    }
+
+    return notices;
+}
+
 // 重量にフロントフォークを含むフレームの内訳・出典の欠落と合計不一致を失敗として集める
 function collectWeightBreakdownIssues(frames, specsByPart) {
     const findings = [];
@@ -988,6 +1151,7 @@ export function auditMasterData(data) {
     const partById = createPartMap(data.parts);
     const specsByPart = createSpecsByPart(data.specifications);
     const blockedByPart = createBlockedCategoryMap(data.blockedCategories);
+    const blockedKeysByPart = createBlockedCategoryKeyMap(data.blockedCategories, categoryKeyById);
     const itemsByPart = createIncludedItemsMap(data.includedItems);
     const frames = data.parts.filter(
         (part) => categoryKeyById.get(part.category_id) === "frame",
@@ -1009,6 +1173,8 @@ export function auditMasterData(data) {
         ...collectSpecValueIssues(data.specifications, partById),
         ...collectUnexpectedSpecKeys(data.parts, categoryKeyById, specsByPart),
         ...collectMissingRequiredSpecs(data.parts, categoryKeyById, specsByPart),
+        ...collectMissingFrameSpecs(frames, specsByPart),
+        ...collectMissingFrameConditionalSpecs(frames, specsByPart, blockedKeysByPart),
         ...collectWeightBreakdownIssues(frames, specsByPart),
         ...collectPlatformIssues(frames, blockedByPart, itemsByPart),
         ...missingIncludedItems.failures,
@@ -1016,7 +1182,12 @@ export function auditMasterData(data) {
 
     return {
         failures,
-        notices: missingIncludedItems.notices,
+        notices: [
+            ...missingIncludedItems.notices,
+            ...collectFrameSteererNotices(frames, specsByPart, blockedKeysByPart),
+            ...collectFrameOptionalSpecNotices(frames, specsByPart),
+            ...collectFrameCockpitNotices(frames, specsByPart, blockedKeysByPart),
+        ],
         progress: {
             // フロントフォークの規格が未登録のフレーム(通知のみ)
             framesWithoutForkSpecs: collectFramesWithoutForkSpecs(frames, specsByPart),
