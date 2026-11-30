@@ -3424,3 +3424,413 @@ describe("getWeightBreakdown", () => {
     })
 
 })
+
+// フレームの対応ローター径を前後別・最小径で判定
+describe("フレームの対応ローター径（前後別・最小径）", () => {
+    // 追加した規格キーの表示名と値の単位
+    it("前後別・最小径の規格名と値の単位を表示する", () => {
+        expect(getSpecificationLabel("max_rotor_diameter_front_mm"))
+            .toBe("対応ローター径（前輪）")
+        expect(getSpecificationLabel("max_rotor_diameter_rear_mm"))
+            .toBe("対応ローター径（後輪）")
+        expect(getSpecificationLabel("min_rotor_diameter_front_mm"))
+            .toBe("対応ローター径（最小・前輪）")
+        expect(getSpecificationLabel("min_rotor_diameter_rear_mm"))
+            .toBe("対応ローター径（最小・後輪）")
+        expect(getSpecificationLabel("min_rotor_diameter_mm"))
+            .toBe("対応ローター径（最小）")
+        expect(getSpecificationValueLabel("max_rotor_diameter_front_mm", "180"))
+            .toBe("180mm")
+        expect(getSpecificationValueLabel("min_rotor_diameter_front_mm", "160"))
+            .toBe("160mm")
+    })
+
+    // 前輪と後輪で上限が異なるフレームは、ローターの位置で判定を変える
+    // 前後別の上限と単一値が両方ある場合は前後別を優先する
+    it("前後別の上限を単一値より優先する", () => {
+        // 単一値160・前輪180のフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            max_rotor_diameter_mm: "160",
+            max_rotor_diameter_front_mm: "180",
+        })
+        // 180mmローター
+        const rotor = createPart(2, "Rotor", "disc_rotor", {
+            rotor_diameter_mm: "180",
+        })
+
+        // 前輪は前輪別の上限180まで許容する
+        const frontResult = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+        expect(frontResult?.status).toBe("compatible")
+
+        // 後輪は単一値160が上限のため非互換
+        const rearResult = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "rear"),
+            {frame},
+        )
+        expect(rearResult?.status).toBe("incompatible")
+    })
+
+    // 前後別の最小径と単一値が両方ある場合は前後別を優先する
+    it("前後別の最小径を単一値より優先する", () => {
+        // 単一の最小径150・前輪の最小径160のフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            max_rotor_diameter_mm: "180",
+            min_rotor_diameter_mm: "150",
+            min_rotor_diameter_front_mm: "160",
+        })
+        // 150mmローター
+        const rotor = createPart(2, "Rotor", "disc_rotor", {
+            rotor_diameter_mm: "150",
+        })
+
+        // 前輪は前輪別の最小径160を下回るため非互換
+        const frontResult = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+        expect(frontResult?.status).toBe("incompatible")
+
+        // 後輪は単一の最小径150以上なので適合
+        const rearResult = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "rear"),
+            {frame},
+        )
+        expect(rearResult?.status).toBe("compatible")
+    })
+
+    // 最小径を下回る場合は「適合します」を理由に含めない
+    it("最小径を下回る場合は適合の理由を含めない", () => {
+        // 最大180・前輪の最小160のフレームに140mmローター
+        const frame = createPart(1, "Frame", "frame", {
+            max_rotor_diameter_mm: "180",
+            min_rotor_diameter_front_mm: "160",
+        })
+        const rotor = createPart(2, "Rotor", "disc_rotor", {
+            rotor_diameter_mm: "140",
+        })
+
+        const result = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+
+        expect(result?.status).toBe("incompatible")
+        // 上限は満たすが最小径を下回るため、適合の理由は表示しない
+        expect(result?.reasons.join("、")).not.toContain("適合します")
+        expect(result?.reasons.join("、")).toContain("下回っています")
+    })
+
+    // 前後で最大径が異なるフレームは取付位置で上限を切り替える
+    it("前輪180mm・後輪160mmのフレームを位置別に判定する", () => {
+        // 前輪180mm・後輪160mmのフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            max_rotor_diameter_front_mm: "180",
+            max_rotor_diameter_rear_mm: "160",
+        })
+        // 前輪180mmのローター
+        const frontRotor = createPart(2, "Front Rotor", "disc_rotor", {
+            rotor_diameter_mm: "180",
+        })
+
+        // 前輪スロットでの判定
+        const frontResult = evaluatePartCompatibility(
+            frontRotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+
+        expect(frontResult?.status).toBe("compatible")
+        expect(frontResult?.counterparts[0]?.details[0]?.label)
+            .toBe("対応ローター径（前輪）")
+        expect(frontResult?.counterparts[0]?.details[0]?.specificationKey)
+            .toBe("max_rotor_diameter_front_mm")
+
+        // 後輪180mmのローター
+        const rearRotor = createPart(3, "Rear Rotor", "disc_rotor", {
+            rotor_diameter_mm: "180",
+        })
+
+        // 後輪スロットでの判定
+        const rearResult = evaluatePartCompatibility(
+            rearRotor,
+            createPartSlot("disc_rotor", "rear"),
+            {frame},
+        )
+
+        expect(rearResult?.status).toBe("incompatible")
+        expect(rearResult?.selectionBlocked).toBe(true)
+        expect(rearResult?.reasons.join("、")).toContain("後輪")
+        expect(rearResult?.counterparts[0]?.details[0]?.label)
+            .toBe("対応ローター径（後輪）")
+        expect(rearResult?.counterparts[0]?.details[0]?.selectedValue).toBe("160")
+    })
+
+    // 最小径を下回るローターは非互換、最小径ちょうどは適合
+    it("最小径160mmのフレームで140mmを非互換・160mmを適合にする", () => {
+        // 最小160mmのフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            min_rotor_diameter_mm: "160",
+        })
+        // 最小径を下回る140mmローター
+        const smallerRotor = createPart(2, "Smaller Rotor", "disc_rotor", {
+            rotor_diameter_mm: "140",
+        })
+
+        // 前輪スロットでの判定
+        const smallerResult = evaluatePartCompatibility(
+            smallerRotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+
+        expect(smallerResult?.status).toBe("incompatible")
+        expect(smallerResult?.reasons.join("、")).toContain("下回っています")
+        expect(smallerResult?.counterparts[0]?.details[0]?.label)
+            .toBe("対応ローター径（最小）")
+
+        // 最小径ちょうどの160mmローター
+        const boundaryRotor = createPart(3, "Boundary Rotor", "disc_rotor", {
+            rotor_diameter_mm: "160",
+        })
+
+        // 後輪スロットでも同じ最小径で判定
+        const boundaryResult = evaluatePartCompatibility(
+            boundaryRotor,
+            createPartSlot("disc_rotor", "rear"),
+            {frame},
+        )
+
+        expect(boundaryResult?.status).toBe("compatible")
+    })
+
+    // 前輪と後輪で最小径が異なるフレームは、ローターの位置で判定を変える
+    it("前輪の最小径160mm・後輪の最小径140mmのフレームを位置別に判定する", () => {
+        // 前輪160mm・後輪140mmの最小径を持つフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            min_rotor_diameter_front_mm: "160",
+            min_rotor_diameter_rear_mm: "140",
+        })
+        // 前輪の最小径を下回る140mmローター
+        const frontRotor = createPart(2, "Front Rotor", "disc_rotor", {
+            rotor_diameter_mm: "140",
+        })
+
+        // 前輪スロットでの判定
+        const frontResult = evaluatePartCompatibility(
+            frontRotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+
+        expect(frontResult?.status).toBe("incompatible")
+        expect(frontResult?.reasons.join("、")).toContain("下回っています")
+        expect(frontResult?.counterparts[0]?.details[0]?.label)
+            .toBe("対応ローター径（最小・前輪）")
+
+        // 後輪の最小径と同じ140mmローター
+        const rearRotor = createPart(3, "Rear Rotor", "disc_rotor", {
+            rotor_diameter_mm: "140",
+        })
+
+        // 後輪スロットでは最小径ちょうどのため適合
+        const rearResult = evaluatePartCompatibility(
+            rearRotor,
+            createPartSlot("disc_rotor", "rear"),
+            {frame},
+        )
+
+        expect(rearResult?.status).toBe("compatible")
+        expect(rearResult?.counterparts[0]?.details[0]?.label)
+            .toBe("対応ローター径（最小・後輪）")
+    })
+
+    // 前輪の最小径ちょうどのローターは適合（境界）
+    it("前輪の最小径ちょうどのローターは適合する", () => {
+        // 前輪160mm・後輪140mmの最小径を持つフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            min_rotor_diameter_front_mm: "160",
+            min_rotor_diameter_rear_mm: "140",
+        })
+        // 前輪の最小径ちょうどの160mmローター
+        const rotor = createPart(2, "Rotor", "disc_rotor", {
+            rotor_diameter_mm: "160",
+        })
+
+        const result = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+
+        expect(result?.status).toBe("compatible")
+    })
+
+    // 前後別の最小径が未登録なら単一値で判定（後方互換）
+    it("前後別の最小径が未登録なら単一値で判定する", () => {
+        // 単一値160mmの最小径を持つフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            min_rotor_diameter_mm: "160",
+        })
+        // 最小径を下回る140mmローター
+        const rotor = createPart(2, "Rotor", "disc_rotor", {
+            rotor_diameter_mm: "140",
+        })
+
+        // 後輪スロットでの判定
+        const result = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "rear"),
+            {frame},
+        )
+
+        expect(result?.status).toBe("incompatible")
+        expect(result?.counterparts[0]?.details[0]?.label)
+            .toBe("対応ローター径（最小）")
+    })
+
+    // 前輪の最小径だけを登録したフレームでは、後輪の最小径を判定しない
+    it("前輪の最小径だけでは後輪を判定しない", () => {
+        // 前輪の最小径160mmのみを持つフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            min_rotor_diameter_front_mm: "160",
+        })
+        // 140mmローター
+        const rotor = createPart(2, "Rotor", "disc_rotor", {
+            rotor_diameter_mm: "140",
+        })
+
+        // 後輪スロットでの判定
+        const result = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "rear"),
+            {frame},
+        )
+
+        expect(result).toBeNull()
+    })
+
+    // 前後別の上限が未登録なら単一値で判定（後方互換）
+    it("前後別の上限が未登録なら単一値で判定する", () => {
+        // 単一値160mmのフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            max_rotor_diameter_mm: "160",
+        })
+        // 前輪160mmのローター
+        const frontRotor = createPart(2, "Front Rotor", "disc_rotor", {
+            rotor_diameter_mm: "160",
+        })
+
+        // 前輪スロットでの判定
+        const frontResult = evaluatePartCompatibility(
+            frontRotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+
+        expect(frontResult?.status).toBe("compatible")
+
+        // 後輪180mmのローター
+        const rearRotor = createPart(3, "Rear Rotor", "disc_rotor", {
+            rotor_diameter_mm: "180",
+        })
+
+        // 後輪スロットでの判定
+        const rearResult = evaluatePartCompatibility(
+            rearRotor,
+            createPartSlot("disc_rotor", "rear"),
+            {frame},
+        )
+
+        expect(rearResult?.status).toBe("incompatible")
+    })
+
+    // 前輪の上限だけを登録したフレームでは、後輪の上限を判定しない
+    it("前輪の上限だけでは後輪を判定しない", () => {
+        // 前輪上限160mmのみのフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            max_rotor_diameter_front_mm: "160",
+        })
+        // 後輪180mmのローター
+        const rotor = createPart(2, "Rotor", "disc_rotor", {
+            rotor_diameter_mm: "180",
+        })
+
+        const result = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "rear"),
+            {frame},
+        )
+
+        expect(result).toBeNull()
+    })
+
+    // 前後別も単一値も無ければ判定しない
+    it("フレームにローター径の上限が無ければ判定しない", () => {
+        // 上限が未登録のフレーム
+        const frame = createPart(1, "Frame", "frame", {})
+        // 180mmローター
+        const rotor = createPart(2, "Rotor", "disc_rotor", {
+            rotor_diameter_mm: "180",
+        })
+
+        const result = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+
+        expect(result).toBeNull()
+    })
+
+    // 上限が数値でない場合は未確認
+    it("前輪の上限が数値でない場合は未確認にする", () => {
+        // 前輪上限が数値でないフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            max_rotor_diameter_front_mm: "abc",
+        })
+        // 160mmローター
+        const rotor = createPart(2, "Rotor", "disc_rotor", {
+            rotor_diameter_mm: "160",
+        })
+
+        const result = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+
+        expect(result?.status).toBe("unknown")
+        expect(result?.reasons.join("、")).toContain("対応ローター径（前輪）")
+    })
+
+    // 上限と最小径が両方ある場合は両方の内訳を出す
+    it("上限と最小径が両方ある場合は両方の内訳を出す", () => {
+        // 前輪180mm・最小160mmのフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            max_rotor_diameter_front_mm: "180",
+            min_rotor_diameter_mm: "160",
+        })
+        // 前輪180mmのローター
+        const rotor = createPart(2, "Rotor", "disc_rotor", {
+            rotor_diameter_mm: "180",
+        })
+
+        const result = evaluatePartCompatibility(
+            rotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame},
+        )
+
+        expect(result?.status).toBe("compatible")
+        expect(result?.counterparts[0]?.details.map((detail) => detail.label))
+            .toEqual(["対応ローター径（前輪）", "対応ローター径（最小）"])
+    })
+})

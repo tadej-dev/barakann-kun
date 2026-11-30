@@ -301,8 +301,13 @@ export const CATEGORY_SPEC_KEYS = new Map([
             "frame_weight_g",
             "front_axle",
             "handlebar_clamp_mm",
+            "max_rotor_diameter_front_mm",
             "max_rotor_diameter_mm",
+            "max_rotor_diameter_rear_mm",
             "max_tire_width_mm",
+            "min_rotor_diameter_front_mm",
+            "min_rotor_diameter_mm",
+            "min_rotor_diameter_rear_mm",
             "rear_axle",
             "seat_tube_depth_mm",
             "seatpost_diameter_mm",
@@ -972,7 +977,11 @@ function collectFrameOptionalSpecNotices(frames, specsByPart) {
     for (const frame of frames) {
         const frameSpecs = specsByPart.get(frame.id) ?? new Map();
         // 任意規格は未登録でも適合判定の必須条件にしない
-        if (!frameSpecs.has("max_rotor_diameter_mm")) {
+        if (
+            !frameSpecs.has("max_rotor_diameter_mm") &&
+            !frameSpecs.has("max_rotor_diameter_front_mm") &&
+            !frameSpecs.has("max_rotor_diameter_rear_mm")
+        ) {
             notices.push(
                 `[最大ローター径なし] ${partLabel(frame, frame.id)}` +
                     " は最大ローター径(max_rotor_diameter_mm)が未登録（任意規格）",
