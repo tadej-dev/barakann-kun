@@ -368,17 +368,6 @@ const LIMIT_RULES: LimitRule[] = [
         unit: "mm",
         note: "アダプター無し",
     },
-    // フレームの対応ローター径は任意の規格で、登録があるフレームだけ比較する
-    {
-        categories: ["frame", "disc_rotor"],
-        limitCategory: "frame",
-        limitSpecificationKey: "max_rotor_diameter_mm",
-        actualSpecificationKey: "rotor_diameter_mm",
-        label: "直付け対応ローター径",
-        unit: "mm",
-        optionalLimit: true,
-        note: "アダプター無し",
-    },
     // フレームのシートチューブ長は任意の規格で、登録があるフレームだけ比較する
     // ポストの最小挿入長がシートチューブ長を超えると、十分に差し込めない
     {
@@ -1375,6 +1364,246 @@ function compareByLimitRule(
     }
 }
 
+// フレームの前後別ローター径の規格と表示名
+type FrameRotorPositionSpecification = {
+    specificationKey: string // 規格のキー
+    label: string // 規格の表示名
+    positionLabel: string // 前輪・後輪の表示名
+}
+
+// フレームの対応ローター径（前後別が未登録のときに使う単一値）の規格キー
+const FRAME_ROTOR_MAX_SPECIFICATION_KEY = "max_rotor_diameter_mm"
+
+// フレームの最小対応ローター径の規格キー
+const FRAME_ROTOR_MIN_SPECIFICATION_KEY = "min_rotor_diameter_mm"
+
+// フレームの最小対応ローター径の表示名
+const FRAME_ROTOR_MIN_LABEL = "対応ローター径（最小）"
+
+// フレームの前輪・後輪それぞれの上限規格
+// 前後で上限が異なるフレームがあるため、ローターの取付位置で使い分ける
+const FRAME_ROTOR_MAX_BY_POSITION: Record<
+    "front" | "rear",
+    FrameRotorPositionSpecification
+> = {
+    front: {
+        specificationKey: "max_rotor_diameter_front_mm",
+        label: "対応ローター径（前輪）",
+        positionLabel: "前輪",
+    },
+    rear: {
+        specificationKey: "max_rotor_diameter_rear_mm",
+        label: "対応ローター径（後輪）",
+        positionLabel: "後輪",
+    },
+}
+
+// フレームの前輪・後輪それぞれの最小径の規格
+// 前輪だけ最小径が大きいフレームがあるため、ローターの取付位置で使い分ける
+const FRAME_ROTOR_MIN_BY_POSITION: Record<
+    "front" | "rear",
+    FrameRotorPositionSpecification
+> = {
+    front: {
+        specificationKey: "min_rotor_diameter_front_mm",
+        label: "対応ローター径（最小・前輪）",
+        positionLabel: "前輪",
+    },
+    rear: {
+        specificationKey: "min_rotor_diameter_rear_mm",
+        label: "対応ローター径（最小・後輪）",
+        positionLabel: "後輪",
+    },
+}
+
+// フレームとディスクローターの前後別上限・最小径を比較
+// 前後別の規格が未登録なら単一値で判定し、どちらも無ければ判定しない
+function compareFrameRotorLimit(
+    frame: CompatibilityInput,
+    rotor: CompatibilityInput,
+    rotorSlotKey: string | undefined,
+    frameIsCandidate: boolean,
+): PairCompatibilityResult | null {
+    // ローターの取付位置（前輪・後輪・単一）
+    const position = rotorSlotKey ? partPositionFromSlotKey(rotorSlotKey) : "single"
+    // 取付位置に対応する前後別上限（単一枠は前後別を使わない）
+    const positionLimit = position === "single"
+        ? undefined
+        : FRAME_ROTOR_MAX_BY_POSITION[position]
+    // 前後別上限の規格値
+    const positionMaxText = positionLimit
+        ? getSpecification(frame, positionLimit.specificationKey)
+        : undefined
+    // 前後別上限で判定するか（未登録なら単一値へ切り替える）
+    const usesPositionLimit = Boolean(positionLimit && positionMaxText)
+    // 上限に使う規格キー（前後別が登録済みなら前後別、無ければ単一値）
+    const maxSpecificationKey = usesPositionLimit && positionLimit
+        ? positionLimit.specificationKey
+        : FRAME_ROTOR_MAX_SPECIFICATION_KEY
+    // 上限の表示名（単一値のときは従来の表示名を保つ）
+    const maxLabel = usesPositionLimit && positionLimit
+        ? positionLimit.label
+        : "直付け対応ローター径"
+    // 上限値
+    const maxValueText = getSpecification(frame, maxSpecificationKey)
+    // 取付位置に対応する前後別最小径（単一枠は前後別を使わない）
+    const positionMinLimit = position === "single"
+        ? undefined
+        : FRAME_ROTOR_MIN_BY_POSITION[position]
+    // 前後別最小径の規格値
+    const positionMinText = positionMinLimit
+        ? getSpecification(frame, positionMinLimit.specificationKey)
+        : undefined
+    // 前後別最小径で判定するか（未登録なら単一値へ切り替える）
+    const usesPositionMin = Boolean(positionMinLimit && positionMinText)
+    // 最小径に使う規格キー（前後別が登録済みなら前後別、無ければ単一値）
+    const minSpecificationKey = usesPositionMin && positionMinLimit
+        ? positionMinLimit.specificationKey
+        : FRAME_ROTOR_MIN_SPECIFICATION_KEY
+    // 最小径の表示名（単一値のときは従来の表示名を保つ）
+    const minLabel = usesPositionMin && positionMinLimit
+        ? positionMinLimit.label
+        : FRAME_ROTOR_MIN_LABEL
+    // 最小径
+    const minValueText = getSpecification(frame, minSpecificationKey)
+    // ローター径
+    const rotorValueText = getSpecification(rotor, "rotor_diameter_mm")
+    // ローター径（数値として読めなければNaN）
+    const rotorValue = Number(rotorValueText)
+
+    // 上限も最小径も未登録
+    if (!maxValueText && !minValueText) {
+        return null
+    }
+
+    // フレーム側の規格値を引く
+    const getFrameValue = (specificationKey: string) =>
+        getSpecification(frame, specificationKey)
+    // 候補側の値（フレームが候補ならフレームの規格値、そうでなければローター径）
+    const getCandidateValue = (specificationKey: string) =>
+        frameIsCandidate ? getFrameValue(specificationKey) : rotorValueText
+    // 選択済み側の値（フレームが選択済みならフレームの規格値、そうでなければローター径）
+    const getSelectedValue = (specificationKey: string) =>
+        frameIsCandidate ? rotorValueText : getFrameValue(specificationKey)
+
+    // 規格1件分の内訳。候補と選択済みの向きを取り違えないようにする
+    const createDetail = (
+        label: string,
+        specificationKey: string,
+        status: CompatibilityStatus,
+    ): CompatibilityDetail => ({
+        label,
+        status,
+        specificationKey,
+        candidateValue: getCandidateValue(specificationKey),
+        selectedValue: getSelectedValue(specificationKey),
+    })
+
+    // 判定結果の理由（画面・APIに表示する文章）
+    const reasonEntries: {text: string; status: CompatibilityStatus}[] = []
+    // 規格ごとの判定結果
+    const details: CompatibilityDetail[] = []
+    // 非互換の判定を含むか
+    let hasIncompatible = false
+    // 未確認の判定を含むか
+    let hasUnknown = false
+
+    // 上限が登録されている場合だけ比較
+    if (maxValueText) {
+        // 上限値（数値として読めなければNaN）
+        const maxValue = Number(maxValueText)
+
+        // 上限かローター径が数値でない
+        if (!Number.isFinite(maxValue) || !Number.isFinite(rotorValue)) {
+            hasUnknown = true
+            reasonEntries.push({text: `${maxLabel}が未確認です`, status: "unknown"})
+            details.push(createDetail(maxLabel, maxSpecificationKey, "unknown"))
+        // ローター径が上限を超える
+        } else if (rotorValue > maxValue) {
+            hasIncompatible = true
+            // 前後別の上限を使った場合は、どちらの位置の上限かを明記する
+            if (usesPositionLimit && positionLimit) {
+                reasonEntries.push({
+                    text:
+                        `${positionLimit.positionLabel}のローター径${rotorValueText}mmが` +
+                        `フレームの${positionLimit.label}${maxValueText}mmを超えています（アダプター無し）`,
+                    status: "incompatible",
+                })
+            } else {
+                reasonEntries.push({
+                    text:
+                        `直付け対応ローター径が上限を超えています` +
+                        `（上限${maxValueText}mm / 実値${rotorValueText}mm・アダプター無し）`,
+                    status: "incompatible",
+                })
+            }
+            details.push(createDetail(maxLabel, maxSpecificationKey, "incompatible"))
+        // ローター径が上限以下
+        } else {
+            reasonEntries.push({
+                text: usesPositionLimit && positionLimit
+                    ? `ローター径${rotorValueText}mmはフレームの${positionLimit.label}${maxValueText}mm以内です`
+                    : "直付け対応ローター径が適合します",
+                status: "compatible",
+            })
+            details.push(createDetail(maxLabel, maxSpecificationKey, "compatible"))
+        }
+    }
+
+    // 最小径が登録されている場合だけ比較
+    if (minValueText) {
+        // 最小径（数値として読めなければNaN）
+        const minValue = Number(minValueText)
+
+        // 最小径かローター径が数値でない
+        if (!Number.isFinite(minValue) || !Number.isFinite(rotorValue)) {
+            hasUnknown = true
+            reasonEntries.push({text: `${minLabel}が未確認です`, status: "unknown"})
+            details.push(createDetail(
+                minLabel,
+                minSpecificationKey,
+                "unknown",
+            ))
+        // ローター径が最小径を下回る
+        } else if (rotorValue < minValue) {
+            hasIncompatible = true
+            reasonEntries.push({
+                text: `ローター径${rotorValueText}mmがフレームの${minLabel}${minValueText}mmを下回っています`,
+                status: "incompatible",
+            })
+            details.push(createDetail(
+                minLabel,
+                minSpecificationKey,
+                "incompatible",
+            ))
+        // ローター径が最小径以上
+        } else {
+            reasonEntries.push({
+                text: `ローター径${rotorValueText}mmはフレームの${minLabel}${minValueText}mm以上です`,
+                status: "compatible",
+            })
+            details.push(createDetail(
+                minLabel,
+                minSpecificationKey,
+                "compatible",
+            ))
+        }
+    }
+
+    // 最も重い判定結果を採用
+    const status: CompatibilityStatus = hasIncompatible
+        ? "incompatible"
+        : hasUnknown
+            ? "unknown"
+            : "compatible"
+    // 最終結果が非互換・未確認なら、同時に成り立った「適合」の理由は表示しない
+    const reasons = reasonEntries
+        .filter((entry) => status === "compatible" || entry.status !== "compatible")
+        .map((entry) => entry.text)
+
+    return {status, reasons, details}
+}
+
 // 範囲ルール1件分の判定。対応範囲と実値のどちらも未登録ならnullを返す
 function compareByRangeRule(
     rule: RangeRule,
@@ -1574,11 +1803,14 @@ function withSummaryDetail(
 }
 
 // 2パーツ間の規格判定。対象カテゴリーの組み合わせがなければnullを返す
+// スロットキーは前後で規格を使い分ける判定（フレームのローター径）にだけ使う
 export function compareParts(
     candidate: CompatibilityInput,
     candidateCategory: string,
     selected: CompatibilityInput,
     selectedCategory: string,
+    candidateSlotKey?: string,
+    selectedSlotKey?: string,
 ): PairCompatibilityResult | null {
     const candidateBlocksSelectedCategory = blocksCategory(candidate, selectedCategory)
     const selectedBlocksCandidateCategory = blocksCategory(selected, candidateCategory)
@@ -1640,6 +1872,28 @@ export function compareParts(
                 selectedValue: candidateCategory === "tire" ? frameValue : tireValue,
             }],
         }
+    }
+
+    // フレームとディスクローターの組み合わせ
+    if (hasCategoryPair(candidateCategory, selectedCategory, ["frame", "disc_rotor"])) {
+        // 候補側がフレームか
+        const frameIsCandidate = candidateCategory === "frame"
+        // フレーム側のパーツ
+        const frame = frameIsCandidate ? candidate : selected
+        // フレームと組むローター
+        const rotor = frameIsCandidate ? selected : candidate
+        // ローター側のスロットキー（前輪・後輪の上限を選ぶ）
+        const rotorSlotKey = frameIsCandidate ? selectedSlotKey : candidateSlotKey
+        // フレームの対応ローター径との判定結果
+        const result = compareFrameRotorLimit(
+            frame,
+            rotor,
+            rotorSlotKey,
+            frameIsCandidate,
+        )
+
+        // 判定対象の規格が無ければnullを返す
+        return result
     }
 
     // 該当する一致ルールをすべて評価し、結果をまとめる
@@ -1904,6 +2158,8 @@ export function findCompatibilityIssues(
                 selected.part,
                 selected.part.categoryKey ??
                     categoryKeyFromSlotKey(selected.slotKey),
+                candidate.slotKey,
+                selected.slotKey,
             )
 
             // 適合、または判定が無い

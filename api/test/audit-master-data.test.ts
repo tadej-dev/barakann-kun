@@ -943,10 +943,52 @@ describe("マスターデータ監査(SQL結合)", () => {
             (row) => row.part_id === 364 && row.spec_key === "max_rotor_diameter_mm",
         )
         expect(frame364Rotor?.spec_value).toBe("160")
+        // フロント160固定のフレームは前後別の最小径を持つ
+        const s5FrontMin = data.specifications.find(
+            (row) => row.part_id === 1 && row.spec_key === "min_rotor_diameter_front_mm",
+        )
+        const s5RearMin = data.specifications.find(
+            (row) => row.part_id === 1 && row.spec_key === "min_rotor_diameter_rear_mm",
+        )
+        expect(s5FrontMin?.spec_value).toBe("160")
+        expect(s5RearMin?.spec_value).toBe("140")
+        // 前後で最大径が異なるフレームは前後別の最大径を持つ
+        const foilFrontMax = data.specifications.find(
+            (row) => row.part_id === 9 && row.spec_key === "max_rotor_diameter_front_mm",
+        )
+        const foilRearMax = data.specifications.find(
+            (row) => row.part_id === 9 && row.spec_key === "max_rotor_diameter_rear_mm",
+        )
+        expect(foilFrontMax?.spec_value).toBe("180")
+        expect(foilRearMax?.spec_value).toBe("160")
+        // 前後差3件の前後別最大径と最小径を固定する
+        const rotorSpecs = (partId: number, specKey: string) =>
+            data.specifications.find(
+                (row) => row.part_id === partId && row.spec_key === specKey,
+            )?.spec_value
+        expect(rotorSpecs(9, "max_rotor_diameter_front_mm")).toBe("180")
+        expect(rotorSpecs(9, "max_rotor_diameter_rear_mm")).toBe("160")
+        expect(rotorSpecs(18, "max_rotor_diameter_front_mm")).toBe("180")
+        expect(rotorSpecs(18, "max_rotor_diameter_rear_mm")).toBe("160")
+        expect(rotorSpecs(23, "max_rotor_diameter_front_mm")).toBe("180")
+        expect(rotorSpecs(23, "max_rotor_diameter_rear_mm")).toBe("160")
+        expect(rotorSpecs(18, "min_rotor_diameter_front_mm")).toBe("160")
+        expect(rotorSpecs(23, "min_rotor_diameter_front_mm")).toBe("160")
+        expect(rotorSpecs(9, "min_rotor_diameter_front_mm")).toBeUndefined()
+        // フロント160固定のフレームは前輪の最小径160を持つ
+        expect(rotorSpecs(1, "min_rotor_diameter_front_mm")).toBe("160")
+        // Foil RCのフロントは140まで使えるため前輪の最小径を持たない
+        expect(rotorSpecs(9, "min_rotor_diameter_front_mm")).toBeUndefined()
+        // 前後とも140/160のフレームは前後別の最小径を持たない
+        const symmetricFrontMin = data.specifications.find(
+            (row) => row.part_id === 2 && row.spec_key === "min_rotor_diameter_front_mm",
+        )
+        expect(symmetricFrontMin).toBeUndefined()
         // 失敗は0件で、通知は既知の分類ごとの件数に一致する
         expect(result.failures).toEqual([])
+        // 前後別の最大径を登録した3件が減り、9件になる
         expect(result.notices.filter((notice) =>
-            notice.startsWith("[最大ローター径なし]"))).toHaveLength(12)
+            notice.startsWith("[最大ローター径なし]"))).toHaveLength(9)
         expect(result.notices.filter((notice) =>
             notice.startsWith("[ステアラ規格なし]"))).toHaveLength(2)
         expect(result.notices.filter((notice) =>

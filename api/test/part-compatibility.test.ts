@@ -538,6 +538,198 @@ describe("保存構成の規格適合チェック", () => {
         expect(issues[0]?.reasons.join("、")).toContain("対応ローター径")
     })
 
+    // 前輪と後輪で上限が異なるフレームは、ローターの位置に応じて判定
+    it("前輪と後輪で上限が異なるフレームを位置別に判定する", () => {
+        // 前輪180mm・後輪160mmのフレーム
+        const frame = part(1, "frame", {
+            max_rotor_diameter_front_mm: "180",
+            max_rotor_diameter_rear_mm: "160",
+        })
+
+        // 前輪180mmは前輪の上限ちょうどのため保存を許可
+        const frontIssues = findIncompatiblePartPairs([
+            {slotKey: "frame", part: frame},
+            {
+                slotKey: "disc_rotor:front",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "180"}),
+            },
+        ])
+        expect(frontIssues).toEqual([])
+
+        // 後輪180mmは後輪の上限を超えるため不一致
+        const rearIssues = findIncompatiblePartPairs([
+            {slotKey: "frame", part: frame},
+            {
+                slotKey: "disc_rotor:rear",
+                part: part(3, "disc_rotor", {rotor_diameter_mm: "180"}),
+            },
+        ])
+        expect(rearIssues).toHaveLength(1)
+        expect(rearIssues[0]?.slotKeys).toEqual(["disc_rotor:rear", "frame"])
+        expect(rearIssues[0]?.reasons.join("、")).toContain("後輪")
+    })
+
+    // 前後別の上限が未登録なら、従来の単一値で判定
+    it("前後別の上限が未登録なら単一値の上限で判定する", () => {
+        // 単一値160mmのフレームと後輪180mmローター
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "frame",
+                part: part(1, "frame", {max_rotor_diameter_mm: "160"}),
+            },
+            {
+                slotKey: "disc_rotor:rear",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "180"}),
+            },
+        ])
+
+        expect(issues).toHaveLength(1)
+        expect(issues[0]?.reasons.join("、")).toContain("対応ローター径")
+    })
+
+    // 前輪の上限だけを登録したフレームでは、後輪を判定しない
+    it("前輪の上限だけでは後輪を不一致にしない", () => {
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "frame",
+                part: part(1, "frame", {max_rotor_diameter_front_mm: "160"}),
+            },
+            {
+                slotKey: "disc_rotor:rear",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "180"}),
+            },
+        ])
+
+        expect(issues).toEqual([])
+    })
+
+    // 前後別も単一値も未登録なら判定せず、保存を許可
+    it("フレームにローター径の上限が無ければ保存を許可する", () => {
+        const issues = findIncompatiblePartPairs([
+            {slotKey: "frame", part: part(1, "frame", {})},
+            {
+                slotKey: "disc_rotor:front",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "180"}),
+            },
+        ])
+
+        expect(issues).toEqual([])
+    })
+
+    // 最小径を下回るローターは保存不可として検出
+    it("最小ローター径を下回るローターを不一致として検出する", () => {
+        // 最小160mmのフレームと140mmローター
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "frame",
+                part: part(1, "frame", {min_rotor_diameter_mm: "160"}),
+            },
+            {
+                slotKey: "disc_rotor:front",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "140"}),
+            },
+        ])
+
+        expect(issues).toHaveLength(1)
+        expect(issues[0]?.reasons.join("、")).toContain("下回っています")
+    })
+
+    // 最小径ちょうどのローターは保存を許可
+    it("最小ローター径ちょうどのローターを不一致にしない", () => {
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "frame",
+                part: part(1, "frame", {min_rotor_diameter_mm: "160"}),
+            },
+            {
+                slotKey: "disc_rotor:rear",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "160"}),
+            },
+        ])
+
+        expect(issues).toEqual([])
+    })
+
+    // 前輪と後輪で最小径が異なるフレームは、ローターの位置に応じて判定
+    it("前輪と後輪で最小径が異なるフレームを位置別に判定する", () => {
+        // 前輪160mm・後輪140mmの最小径を持つフレーム
+        const frame = part(1, "frame", {
+            min_rotor_diameter_front_mm: "160",
+            min_rotor_diameter_rear_mm: "140",
+        })
+
+        // 前輪140mmは前輪の最小径を下回るため不一致
+        const frontIssues = findIncompatiblePartPairs([
+            {slotKey: "frame", part: frame},
+            {
+                slotKey: "disc_rotor:front",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "140"}),
+            },
+        ])
+        expect(frontIssues).toHaveLength(1)
+        expect(frontIssues[0]?.reasons.join("、")).toContain("下回っています")
+
+        // 後輪140mmは後輪の最小径ちょうどのため保存を許可
+        const rearIssues = findIncompatiblePartPairs([
+            {slotKey: "frame", part: frame},
+            {
+                slotKey: "disc_rotor:rear",
+                part: part(3, "disc_rotor", {rotor_diameter_mm: "140"}),
+            },
+        ])
+        expect(rearIssues).toEqual([])
+    })
+
+    // 前輪の最小径だけを登録したフレームでは、後輪を判定しない
+    it("前輪の最小径だけでは後輪を不一致にしない", () => {
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "frame",
+                part: part(1, "frame", {min_rotor_diameter_front_mm: "160"}),
+            },
+            {
+                slotKey: "disc_rotor:rear",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "140"}),
+            },
+        ])
+
+        expect(issues).toEqual([])
+    })
+
+    // 前後別の最小径が未登録なら単一値で判定
+    it("前後別の最小径が未登録なら単一値の最小径で判定する", () => {
+        // 単一値160mmの最小径を持つフレームと後輪140mmローター
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "frame",
+                part: part(1, "frame", {min_rotor_diameter_mm: "160"}),
+            },
+            {
+                slotKey: "disc_rotor:rear",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "140"}),
+            },
+        ])
+
+        expect(issues).toHaveLength(1)
+        expect(issues[0]?.reasons.join("、")).toContain("下回っています")
+    })
+
+    // 上限が数値でない組み合わせは未確認として保存を許可
+    it("前後別の上限が数値でない組み合わせは保存を許可する", () => {
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "frame",
+                part: part(1, "frame", {max_rotor_diameter_front_mm: "abc"}),
+            },
+            {
+                slotKey: "disc_rotor:front",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "160"}),
+            },
+        ])
+
+        expect(issues).toEqual([])
+    })
+
     // 後輪アクスルが一致しないフレームとホイールは保存不可として検出
     it("後輪アクスルが一致しないフレームとホイールを不一致として検出する", () => {
         const issues = findIncompatiblePartPairs([
@@ -780,6 +972,47 @@ describe("保存構成の規格適合チェック", () => {
         ])
 
         expect(issues).toEqual([])
+    })
+
+    // 前後別の上限が単一値より優先されることを保存経路でも保証する
+    it("前後別の上限を単一値より優先して判定する", () => {
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "frame",
+                part: part(1, "frame", {
+                    max_rotor_diameter_mm: "160",
+                    max_rotor_diameter_front_mm: "180",
+                }),
+            },
+            {
+                slotKey: "disc_rotor:front",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "180"}),
+            },
+        ])
+
+        // 前輪は前輪別の上限180まで許容する
+        expect(issues).toEqual([])
+    })
+
+    // 前後別の最小径も単一値より優先される
+    it("前後別の最小径を単一値より優先して判定する", () => {
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "frame",
+                part: part(1, "frame", {
+                    max_rotor_diameter_mm: "180",
+                    min_rotor_diameter_mm: "150",
+                    min_rotor_diameter_front_mm: "160",
+                }),
+            },
+            {
+                slotKey: "disc_rotor:front",
+                part: part(2, "disc_rotor", {rotor_diameter_mm: "150"}),
+            },
+        ])
+
+        // 前輪は前輪別の最小径160を下回るため不一致
+        expect(issues).toHaveLength(1)
     })
 
 })

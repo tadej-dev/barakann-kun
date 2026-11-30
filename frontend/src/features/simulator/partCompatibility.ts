@@ -148,10 +148,15 @@ const SPECIFICATION_LABELS: Record<string, string> = {
     handlebar_clamp_mm: "ハンドルクランプ径",
     max_chainring_teeth: "最大チェーンリング歯数",
     max_rim_inner_width_mm: "対応リム内幅（最大）",
+    max_rotor_diameter_front_mm: "対応ローター径（前輪）",
+    max_rotor_diameter_rear_mm: "対応ローター径（後輪）",
     max_rotor_diameter_mm: "対応ローター径",
     max_sprocket_teeth: "最大スプロケット歯数",
     max_tire_width_mm: "対応タイヤ幅（最大）",
     min_rim_inner_width_mm: "対応リム内幅（最小）",
+    min_rotor_diameter_front_mm: "対応ローター径（最小・前輪）",
+    min_rotor_diameter_rear_mm: "対応ローター径（最小・後輪）",
+    min_rotor_diameter_mm: "対応ローター径（最小）",
     min_tire_width_mm: "対応タイヤ幅（最小）",
     package_unit: "販売単位",
     pad_family: "パッド形状",
@@ -560,6 +565,8 @@ export function evaluatePartCompatibility(
             candidateCategory,
             selectedPart,
             selectedCategory,
+            targetSlot.key,
+            selectedSlotKey,
         )
 
         // 比較対象の規格が無ければ判定を続けない
