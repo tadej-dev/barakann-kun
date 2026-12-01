@@ -1015,4 +1015,23 @@ describe("保存構成の規格適合チェック", () => {
         expect(issues).toHaveLength(1)
     })
 
+    // クランクのチェーン規格は判定対象にしない
+    it("クランクのチェーン規格は判定しない", () => {
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "chain",
+                part: part(1, "chain", {chain_standard: "sram_flattop"}),
+            },
+            {
+                slotKey: "crankset",
+                part: part(2, "crankset", {
+                    chain_standard: "shimano_hg",
+                    chainring_count: "2",
+                }),
+            },
+        ])
+
+        expect(issues).toEqual([])
+    })
+
 })

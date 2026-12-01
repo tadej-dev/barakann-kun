@@ -283,10 +283,11 @@ export const EQUALITY_RULES: EqualityRule[] = [
         },
     },
     {categories: ["groupset", "brake_pad"], specificationKey: "pad_family", label: "パッド形状"},
-    // チェーンは対応規格、カセット・リアディレイラー・クランクは受入規格として交差で比較
+    // チェーンは対応規格、カセット・リアディレイラーは受入規格として交差で比較
     {categories: ["chain", "cassette"], specificationKey: "chain_standard", label: "チェーン規格"},
     {categories: ["chain", "rear_derailleur"], specificationKey: "chain_standard", label: "チェーン規格"},
-    {categories: ["chain", "crankset"], specificationKey: "chain_standard", label: "チェーン規格"},
+    // クランクはチェーンリングの歯形が製品ごとに異なり公式の規格記載も無いため、
+    // チェーン規格の判定対象にしない（チェーン×カセット・チェーン×RDで判定する）
     // クランクとフロントディレイラーはチェーンラインをそろえる
     {
         categories: ["crankset", "front_derailleur"],

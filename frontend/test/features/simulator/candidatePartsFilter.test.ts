@@ -152,7 +152,7 @@ describe("buildSpecFilters", () => {
 
         expect(chainFilter?.label).toBe("チェーン規格")
         expect(chainFilter?.options).toEqual([
-            {value: "shimano_hg", label: "Shimano HG"},
+            {value: "shimano_hg", label: "HG（Shimano／SRAM共通）"},
             {value: "sram_flattop", label: "SRAM Flattop"},
         ])
         expect(brakeFilter?.label).toBe("ブレーキ方式")

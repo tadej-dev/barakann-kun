@@ -139,7 +139,17 @@ const SPEC_VALUE_RULES = new Map([
     // ブレーキマウント
     ["brake_mount", vocabulary(["flat_mount", "post_mount"])],
     // チェーン規格(1本で複数規格に対応する場合がある)
-    ["chain_standard", vocabularyList(["campagnolo", "shimano_hg", "sram_flattop"])],
+    [
+        "chain_standard",
+        vocabularyList([
+            "campagnolo",
+            "shimano_hg",
+            "shimano_linkglide",
+            "sram_eagle",
+            "sram_flattop",
+            "sram_t_type",
+        ]),
+    ],
     // クリート規格
     [
         "cleat_system",
@@ -365,7 +375,6 @@ export const CATEGORY_SPEC_KEYS = new Map([
     [
         "crankset",
         new Set([
-            "chain_standard",
             "chainline_mm",
             "chainring_count",
             "crank_spindle",
