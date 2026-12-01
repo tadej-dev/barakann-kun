@@ -41,7 +41,7 @@ INSERT INTO categories (id, key, display_name, sort_order) VALUES (19, 'seatpost
 INSERT INTO categories (id, key, display_name, sort_order) VALUES (20, 'saddle', 'サドル', 200);
 INSERT INTO categories (id, key, display_name, sort_order) VALUES (21, 'pedal', 'ペダル', 210);
 
--- brands (101件)
+-- brands (100件)
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (1, 'Cervelo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (2, 'Cannondale', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (3, 'Bianchi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -104,7 +104,6 @@ INSERT INTO brands (id, name, created_at, updated_at) VALUES (59, 'Argon 18', CU
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (60, 'Lapierre', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (61, 'Felt', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (62, 'Van Rysel', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO brands (id, name, created_at, updated_at) VALUES (63, 'microSHIFT', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (64, 'Elitewheels', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (65, 'Parcours', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (66, 'TUFO', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -144,7 +143,7 @@ INSERT INTO brands (id, name, created_at, updated_at) VALUES (99, 'Sugino', CURR
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (100, 'White Industries', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO brands (id, name, created_at, updated_at) VALUES (101, 'Cane Creek', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 
--- parts (713件)
+-- parts (706件)
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (1, 1, 1, 'Cervelo S5', 'Cervelo S5', NULL, 999900, '2026-07-15 00:00:00', 1137, 'HB19一体型コックピットと専用シートポストを含むフレームセット。重量はフレームの登録値です 重量はフレーム＋フロントフォークの合計(フレーム703g＋フォーク434g、条件は不明)。重量の出典: 参考値(非公式・別条件)。', NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (2, 1, 2, 'Cannondale SuperSix EVO Hi-Mod', 'Cannondale SuperSix EVO Hi-Mod', NULL, 670000, '2026-07-15 00:00:00', 1220, '重量はフレーム＋フロントフォークの合計(フレーム810g＋フォーク410g、サイズ56・塗装済み)。重量の出典: メーカー公式。', NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (4, 1, 4, 'Trek Madone SLR Gen7', 'Trek Madone SLR Gen7', NULL, 756690, '2026-07-15 00:00:00', 1468, '重量はフレーム＋フロントフォークの合計(フレーム1050g＋フォーク418g、56cm・塗装済み)。重量の出典: メーカー公式。', NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -498,26 +497,21 @@ INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, pr
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (362, 15, 32, 'Panaracer R-AIR 700x23-28C Inner Tube', 'Panaracer R-AIR 700x23-28C Inner Tube', NULL, 1760, '2026-07-15 00:00:00', 77, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (363, 1, 35, 'LOOK 795 Blade RS 3 Frameset', 'LOOK 795 Blade RS 3 Frameset', NULL, 885000, '2026-08-22 00:00:00', 1230, 'メーカー公称の代表サイズ。サイズと塗装により重量が変動します 重量はフレーム＋フロントフォークの合計(フレーム890g＋フォーク340g、代表サイズ)。重量の出典: メーカー公式。', NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (364, 1, 59, 'Argon 18 Nitrogen Pro Frameset', 'Argon 18 Nitrogen Pro Frameset', NULL, 780000, '2026-08-22 00:00:00', 1365, 'ATTEN CHB-01一体型コックピット対応。専用エアロシートポスト付属。重量はフレーム単体(Mサイズ・塗装)のメーカー公称値。 重量はフレーム＋フロントフォークの合計(フレーム950g＋フォーク415g、Mサイズ・塗装。sub表記の上限値)。重量の出典: メーカー公式。', 2026, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (369, 2, 63, 'microSHIFT Sword Mechanical Disc Groupset 2x10', 'microSHIFT Sword Mechanical Disc Groupset', '2x10', 92000, '2026-08-22 00:00:00', 2870, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (370, 2, 33, 'SRAM RED XPLR AXS E1 Groupset 1x13', 'SRAM RED XPLR AXS E1 Groupset', '1x13', 569080, '2026-09-26 00:00:00', 2400, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (371, 2, 33, 'SRAM Force XPLR AXS E1 Groupset 1x13', 'SRAM Force XPLR AXS E1 Groupset', '1x13', 283940, '2026-09-26 00:00:00', 2700, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (372, 2, 28, 'Campagnolo Ekar GT Groupset 1x13', 'Campagnolo Ekar GT Groupset', '1x13', 235950, '2026-09-26 00:00:00', 2700, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (373, 2, 14, 'Shimano GRX RX820 Mechanical Disc Groupset 1x12', 'Shimano GRX RX820 Mechanical Disc Groupset', '1x12', 160866, '2026-09-26 00:00:00', 2700, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (374, 3, 63, 'microSHIFT Sword SB-G7020 Shift Brake Lever Set 2x10', 'microSHIFT Sword SB-G7020 Shift Brake Lever Set', '2x10', 55000, '2026-08-22 00:00:00', 600, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (375, 3, 14, 'Shimano 105 ST-R7120 Mechanical Shift Brake Lever Set 2x12', 'Shimano 105 ST-R7120 Mechanical Shift Brake Lever Set', '2x12', 45000, '2026-08-22 00:00:00', 612, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (376, 3, 14, 'Shimano GRX ST-RX820 Mechanical Shift Brake Lever Set 2x12', 'Shimano GRX ST-RX820 Mechanical Shift Brake Lever Set', '2x12', 69000, '2026-08-22 00:00:00', 572, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (377, 3, 33, 'SRAM Apex AXS D1 HRD Shift Brake Lever Set 1x12', 'SRAM Apex AXS D1 HRD Shift Brake Lever Set', '1x12', 66000, '2026-08-22 00:00:00', 430, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (378, 3, 28, 'Campagnolo Ekar GT Ergopower Shift Brake Lever Set 1x13', 'Campagnolo Ekar GT Ergopower Shift Brake Lever Set', '1x13', 99000, '2026-08-22 00:00:00', 420, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (379, 4, 63, 'microSHIFT Sword FD-G7020 Front Derailleur 2x10', 'microSHIFT Sword FD-G7020 Front Derailleur', '2x10', 8000, '2026-08-22 00:00:00', 145, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (380, 4, 14, 'Shimano 105 FD-R7100 Front Derailleur 2x12', 'Shimano 105 FD-R7100 Front Derailleur', '2x12', 6500, '2026-08-22 00:00:00', 96, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (381, 4, 14, 'Shimano GRX FD-RX820 Front Derailleur 2x12', 'Shimano GRX FD-RX820 Front Derailleur', '2x12', 6500, '2026-08-22 00:00:00', 95, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (382, 4, 28, 'Campagnolo Chorus Front Derailleur 2x12', 'Campagnolo Chorus Front Derailleur', '2x12', 23000, '2026-08-22 00:00:00', 94, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (383, 5, 63, 'microSHIFT Sword RD-G7005M Rear Derailleur 10-Speed', 'microSHIFT Sword RD-G7005M Rear Derailleur', '10-Speed', 11500, '2026-08-22 00:00:00', 303, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (384, 5, 14, 'Shimano 105 RD-R7100 Rear Derailleur 12-Speed', 'Shimano 105 RD-R7100 Rear Derailleur', '12-Speed', 8000, '2026-08-22 00:00:00', 249, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (385, 5, 14, 'Shimano GRX RD-RX822-GS Rear Derailleur 12-Speed', 'Shimano GRX RD-RX822-GS Rear Derailleur', '12-Speed', 14000, '2026-08-22 00:00:00', 288, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (386, 5, 33, 'SRAM Apex XPLR AXS Rear Derailleur 12-Speed', 'SRAM Apex XPLR AXS Rear Derailleur', '12-Speed', 45000, '2026-08-22 00:00:00', 327, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (387, 5, 33, 'SRAM RED XPLR AXS E1 Rear Derailleur 13-Speed', 'SRAM RED XPLR AXS E1 Rear Derailleur', '13-Speed', 105000, '2026-08-22 00:00:00', 293, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (388, 6, 63, 'microSHIFT Sword FC-G7000 Crankset 46-29T 170mm', 'microSHIFT Sword FC-G7000 Crankset', '46-29T 170mm', 17000, '2026-08-22 00:00:00', 940, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (389, 6, 70, 'Magene PES P515 Power Meter Crankset 50-34T 170mm', 'Magene PES P515 Power Meter Crankset', '50-34T 170mm', 45000, '2026-08-22 00:00:00', 625, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (390, 6, 70, 'Magene TEO P515 Power Meter Crankset 50-34T 170mm', 'Magene TEO P515 Power Meter Crankset', '50-34T 170mm', 82500, '2026-08-22 00:00:00', 425, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (391, 6, 33, 'SRAM Force XPLR E1 DUB Crankset 40T 172.5mm', 'SRAM Force XPLR E1 DUB Crankset', '40T 172.5mm', 46500, '2026-08-22 00:00:00', 720, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -525,7 +519,6 @@ INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, pr
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (393, 6, 28, 'Campagnolo Ekar GT Crankset 42T 172.5mm', 'Campagnolo Ekar GT Crankset', '42T 172.5mm', 45000, '2026-08-22 00:00:00', 630, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (394, 6, 14, 'Shimano 105 FC-R7100 Crankset 52-36T 170mm', 'Shimano 105 FC-R7100 Crankset', '52-36T 170mm', 22000, '2026-08-22 00:00:00', 757, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (395, 6, 52, 'Rotor ALDHU 24 Crankset 50-34T 172.5mm', 'Rotor ALDHU 24 Crankset', '50-34T 172.5mm', 120000, '2026-08-22 00:00:00', 608, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (396, 7, 63, 'microSHIFT Sword CS-G104 Cassette 11-38T', 'microSHIFT Sword CS-G104 Cassette', '11-38T', 15000, '2026-08-22 00:00:00', 424, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (397, 7, 14, 'Shimano CS-HG710-12 Cassette 11-36T', 'Shimano CS-HG710-12 Cassette', '11-36T', 11000, '2026-08-22 00:00:00', 391, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (398, 7, 14, 'Shimano 105 CS-R7101 Cassette 11-30T', 'Shimano 105 CS-R7101 Cassette', '11-30T', 11000, '2026-08-22 00:00:00', 345, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (399, 7, 33, 'SRAM Force XG-1271 Cassette 10-44T', 'SRAM Force XG-1271 Cassette', '10-44T', 30000, '2026-08-22 00:00:00', 373, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -533,7 +526,6 @@ INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, pr
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (401, 7, 33, 'SRAM RED XPLR XG-1391 Cassette 10-46T', 'SRAM RED XPLR XG-1391 Cassette', '10-46T', 90000, '2026-08-22 00:00:00', 288, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (402, 7, 28, 'Campagnolo Ekar GT Cassette 10-48T', 'Campagnolo Ekar GT Cassette', '10-48T', 36000, '2026-08-22 00:00:00', 390, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (403, 7, 28, 'Campagnolo Chorus Cassette 11-34T', 'Campagnolo Chorus Cassette', '11-34T', 45000, '2026-08-22 00:00:00', 310, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (404, 8, 63, 'microSHIFT Sword 10-Speed Chain', 'microSHIFT Sword 10-Speed Chain', NULL, 4500, '2026-08-22 00:00:00', 280, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (405, 8, 71, 'KMC X10 10-Speed Chain', 'KMC X10 Chain', '10-Speed', 5500, '2026-08-22 00:00:00', 273, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (406, 8, 71, 'KMC X11 11-Speed Chain', 'KMC X11 Chain', '11-Speed', 6500, '2026-08-22 00:00:00', 243, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (407, 8, 71, 'KMC X12 12-Speed Chain', 'KMC X12 Chain', '12-Speed', 8000, '2026-08-22 00:00:00', 268, NULL, NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -859,7 +851,7 @@ INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, pr
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (763, 1, 2, 'Cannondale SuperSix EVO Hi-MOD Frameset (Gen 5)', 'Cannondale SuperSix EVO Hi-MOD Frameset', NULL, 670000, '2026-10-05 00:00:00', 1188, 'Cannondale公式(C1133GU, Gen 5)。価格はページ内JSON-LD(JPY)。重量はフレーム＋フロントフォークの合計(フレーム789g＋フォーク399g、56cm・塗装済み)。BSA 68mm、flat mount、UDH、Deltaステアラー、タイヤ最大32mm。C1 Aero 40 Carbon V2(Ti)シートポストとAeroボトル/ケージ付属。 重量はフレーム＋フロントフォークの合計(フレーム789g＋フォーク399g、56cm・塗装済み)。重量の出典: メーカー公式。', NULL, 'Gen 5', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO parts (id, category_id, brand_id, name, model_name, variant_name, price, price_updated_at, weight, description, model_year, edition, created_at, updated_at) VALUES (764, 1, 2, 'Cannondale SuperSix EVO LAB71 Frameset (Gen 5)', 'Cannondale SuperSix EVO LAB71 Frameset', NULL, 890000, '2026-10-05 00:00:00', 1133, 'Cannondale公式(C1102GU, Gen 5)。価格はページ内JSON-LD(JPY)。重量はフレーム＋フロントフォークの合計(フレーム755g＋フォーク378g、56cm・塗装済み)。BSA 68mm、flat mount、UDH、Deltaステアラー、タイヤ最大32mm。C1 Aero 40 Carbon V2(Ti)シートポストとAeroボトル/ケージ付属。 重量はフレーム＋フロントフォークの合計(フレーム755g＋フォーク378g、56cm・塗装済み)。重量の出典: メーカー公式。', NULL, 'Gen 5', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 
--- part_specifications (2619件)
+-- part_specifications (2569件)
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (1, 129, 'wheel_diameter', '700C', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2, 129, 'tire_width_mm', '25', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3, 130, 'wheel_diameter', '700C', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -1107,8 +1099,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (263, 364, 'cockpit_connection', 'integrated_only', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (264, 364, 'max_tire_width_mm', '32', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (265, 364, 'brake_mount', 'flat_mount', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (287, 369, 'drivetrain_speed', '10', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (288, 369, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (289, 370, 'drivetrain_speed', '13', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (290, 370, 'shift_system', 'electronic_wireless', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (291, 371, 'drivetrain_speed', '13', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -1117,8 +1107,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (294, 372, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (295, 373, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (296, 373, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (297, 374, 'drivetrain_speed', '10', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (298, 374, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (299, 375, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (300, 375, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (301, 376, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -1127,16 +1115,12 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (304, 377, 'shift_system', 'electronic_wireless', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (305, 378, 'drivetrain_speed', '13', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (306, 378, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (307, 379, 'drivetrain_speed', '10', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (308, 379, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (309, 380, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (310, 380, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (311, 381, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (312, 381, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (313, 382, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (314, 382, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (315, 383, 'drivetrain_speed', '10', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (316, 383, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (317, 384, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (318, 384, 'shift_system', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (319, 385, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -1145,8 +1129,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (322, 386, 'shift_system', 'electronic_wireless', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (323, 387, 'drivetrain_speed', '13', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (324, 387, 'shift_system', 'electronic_wireless', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (325, 388, 'crank_spindle', 'hollowtech_ii', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (326, 388, 'drivetrain_speed', '10', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (327, 389, 'crank_spindle', 'hollowtech_ii', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (328, 389, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (329, 390, 'crank_spindle', 'dub', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -1181,8 +1163,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (358, 419, 'crank_spindle', 'rotor_30', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (359, 420, 'bb_standard', 'bb86', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (360, 420, 'crank_spindle', 'hollowtech_ii', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (361, 396, 'freehub_body', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (362, 396, 'drivetrain_speed', '10', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (363, 397, 'freehub_body', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (364, 397, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (365, 398, 'freehub_body', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -1197,7 +1177,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (374, 402, 'drivetrain_speed', '13', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (375, 403, 'freehub_body', 'campagnolo_n3w', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (376, 403, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (377, 404, 'drivetrain_speed', '10', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (378, 405, 'drivetrain_speed', '10', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (379, 406, 'drivetrain_speed', '11', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (380, 407, 'drivetrain_speed', '12', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -1795,8 +1774,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (1080, 46, 'pad_family', 'campagnolo_db310', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (1081, 372, 'crank_spindle', 'campagnolo_protech', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (1082, 372, 'freehub_body', 'campagnolo_n3w', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (1083, 369, 'crank_spindle', 'hollowtech_ii', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (1084, 369, 'freehub_body', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (1085, 289, 'seatpost_diameter_mm', '27.2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (1086, 290, 'seatpost_diameter_mm', '27.2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (1087, 291, 'seatpost_diameter_mm', '27.2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2511,7 +2488,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2014, 47, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2015, 46, 'chainring_count', '1', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2016, 372, 'chainring_count', '1', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2017, 369, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2018, 323, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2019, 324, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2020, 325, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2523,7 +2499,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2026, 329, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2027, 330, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2028, 382, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2029, 379, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2030, 160, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2031, 394, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2032, 161, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2549,7 +2524,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2052, 178, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2053, 395, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2054, 179, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2055, 388, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2056, 389, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2057, 390, 'chainring_count', '2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2058, 202, 'brake_actuation', 'hydraulic', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2581,7 +2555,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2084, 345, 'brake_actuation', 'hydraulic', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2085, 346, 'brake_actuation', 'hydraulic', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2086, 347, 'brake_actuation', 'hydraulic', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2087, 374, 'brake_actuation', 'mechanical', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2088, 375, 'brake_actuation', 'hydraulic', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2089, 376, 'brake_actuation', 'hydraulic', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2090, 377, 'brake_actuation', 'hydraulic', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2699,32 +2672,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2407, 387, 'chain_standard', 'sram_flattop', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2408, 338, 'chain_standard', 'campagnolo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2409, 339, 'chain_standard', 'campagnolo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2410, 383, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2411, 160, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2412, 161, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2413, 162, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2414, 167, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2415, 168, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2416, 169, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2417, 170, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2418, 394, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2419, 163, 'chain_standard', 'sram_flattop', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2420, 164, 'chain_standard', 'sram_flattop', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2421, 171, 'chain_standard', 'sram_flattop', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2422, 172, 'chain_standard', 'sram_flattop', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2423, 173, 'chain_standard', 'sram_flattop', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2424, 174, 'chain_standard', 'sram_flattop', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2425, 391, 'chain_standard', 'sram_flattop', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2426, 392, 'chain_standard', 'sram_flattop', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2427, 166, 'chain_standard', 'campagnolo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2428, 175, 'chain_standard', 'campagnolo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2429, 176, 'chain_standard', 'campagnolo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2430, 393, 'chain_standard', 'campagnolo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2431, 388, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2433, 177, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2434, 178, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2435, 395, 'chain_standard', 'shimano_hg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2436, 179, 'chain_standard', 'shimano_hg,sram_flattop', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2437, 331, 'max_sprocket_teeth', '34', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2438, 332, 'max_sprocket_teeth', '34', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2439, 333, 'max_sprocket_teeth', '36', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2740,7 +2687,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2449, 387, 'max_sprocket_teeth', '46', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2450, 338, 'max_sprocket_teeth', '29', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2451, 339, 'max_sprocket_teeth', '44', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2452, 383, 'max_sprocket_teeth', '48', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2453, 305, 'max_sprocket_teeth', '30', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2454, 306, 'max_sprocket_teeth', '30', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2455, 307, 'max_sprocket_teeth', '34', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2768,7 +2714,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2477, 329, 'max_chainring_teeth', '50', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2478, 330, 'max_chainring_teeth', '52', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2479, 382, 'max_chainring_teeth', '52', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2480, 379, 'max_chainring_teeth', '52', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2481, 160, 'max_chainring_teeth', '50', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2482, 161, 'max_chainring_teeth', '50', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2483, 162, 'max_chainring_teeth', '50', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2788,7 +2733,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2497, 175, 'max_chainring_teeth', '50', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2498, 176, 'max_chainring_teeth', '50', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2499, 393, 'max_chainring_teeth', '42', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2500, 388, 'max_chainring_teeth', '46', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2501, 165, 'max_chainring_teeth', '46', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2502, 177, 'max_chainring_teeth', '50', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2503, 178, 'max_chainring_teeth', '50', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2816,7 +2760,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2525, 175, 'chainline_mm', '45.8', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2526, 176, 'chainline_mm', '44.5', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2527, 393, 'chainline_mm', '47.5', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2528, 388, 'chainline_mm', '47', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2529, 165, 'chainline_mm', '47', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2530, 177, 'chainline_mm', '43.9', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2531, 178, 'chainline_mm', '43.5', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2835,7 +2778,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2544, 329, 'chainline_mm', '45.0', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2545, 330, 'chainline_mm', '45.8', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2546, 382, 'chainline_mm', '44.5', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2547, 379, 'chainline_mm', '47', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (2863, 391, 'max_chainring_teeth', '40', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3230, 180, 'pedal_thread', '9_16_20tpi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3231, 181, 'pedal_thread', '9_16_20tpi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -2896,7 +2838,6 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3286, 395, 'pedal_thread', '9_16_20tpi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3287, 165, 'pedal_thread', '9_16_20tpi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3288, 179, 'pedal_thread', '9_16_20tpi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3289, 388, 'pedal_thread', '9_16_20tpi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3290, 389, 'pedal_thread', '9_16_20tpi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3291, 390, 'pedal_thread', '9_16_20tpi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (3292, 340, 'control_clamp_mm', '23.8', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -3479,6 +3420,7 @@ INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, 
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (8417, 9, 'min_rotor_diameter_rear_mm', '140', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (8419, 18, 'min_rotor_diameter_rear_mm', '140', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (8420, 23, 'min_rotor_diameter_rear_mm', '140', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+INSERT INTO part_specifications (id, part_id, spec_key, spec_value, created_at, updated_at) VALUES (8426, 549, 'chain_standard', 'sram_eagle', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 
 -- part_included_items (244件)
 INSERT INTO part_included_items (id, part_id, item_name, quantity, included_category_id, price, is_set_component, weight, created_at, updated_at) VALUES (1, 87, 'ステム', 1, 17, NULL, 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
@@ -3726,7 +3668,7 @@ INSERT INTO part_included_items (id, part_id, item_name, quantity, included_cate
 INSERT INTO part_included_items (id, part_id, item_name, quantity, included_category_id, price, is_set_component, weight, created_at, updated_at) VALUES (296, 764, 'Cannondale C1 Aero 40 Carbon V2 Seatpost', 1, 19, NULL, 0, 154, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 INSERT INTO part_included_items (id, part_id, item_name, quantity, included_category_id, price, is_set_component, weight, created_at, updated_at) VALUES (297, 756, 'BMC Teammachine SLR 01 Gen 5 Aero Shaped Seatpost', 1, 19, NULL, 0, 134, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 
--- part_blocked_categories (232件)
+-- part_blocked_categories (226件)
 INSERT INTO part_blocked_categories (part_id, category_id) VALUES (1, 16);
 INSERT INTO part_blocked_categories (part_id, category_id) VALUES (1, 17);
 INSERT INTO part_blocked_categories (part_id, category_id) VALUES (1, 19);
@@ -3889,12 +3831,6 @@ INSERT INTO part_blocked_categories (part_id, category_id) VALUES (91, 17);
 INSERT INTO part_blocked_categories (part_id, category_id) VALUES (92, 17);
 INSERT INTO part_blocked_categories (part_id, category_id) VALUES (363, 19);
 INSERT INTO part_blocked_categories (part_id, category_id) VALUES (364, 19);
-INSERT INTO part_blocked_categories (part_id, category_id) VALUES (369, 3);
-INSERT INTO part_blocked_categories (part_id, category_id) VALUES (369, 4);
-INSERT INTO part_blocked_categories (part_id, category_id) VALUES (369, 5);
-INSERT INTO part_blocked_categories (part_id, category_id) VALUES (369, 6);
-INSERT INTO part_blocked_categories (part_id, category_id) VALUES (369, 7);
-INSERT INTO part_blocked_categories (part_id, category_id) VALUES (369, 8);
 INSERT INTO part_blocked_categories (part_id, category_id) VALUES (370, 3);
 INSERT INTO part_blocked_categories (part_id, category_id) VALUES (370, 5);
 INSERT INTO part_blocked_categories (part_id, category_id) VALUES (370, 6);

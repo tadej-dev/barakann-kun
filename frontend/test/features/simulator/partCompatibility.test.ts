@@ -87,7 +87,7 @@ describe("evaluatePartCompatibility", () => {
         expect(getSpecificationValueLabel(
             "freehub_body",
             "shimano_hg,sram_xdr,campagnolo_n3w",
-        )).toBe("Shimano HG／SRAM XDR／Campagnolo N3W")
+        )).toBe("HG（Shimano／SRAM共通）／SRAM XDR／Campagnolo N3W")
     })
 
     // インチ表記のホイール径は、同じリム径のフレンチ表記と併記する
@@ -128,13 +128,17 @@ describe("evaluatePartCompatibility", () => {
 
     // 追加した規格値の表示名を返す（カンマ区切りも日本語で並べる）
     it("チェーン規格・ブレーキ方式・油種の値ラベルを表示する", () => {
-        expect(getSpecificationValueLabel("chain_standard", "shimano_hg")).toBe("Shimano HG")
+        expect(getSpecificationValueLabel("chain_standard", "shimano_hg")).toBe("HG（Shimano／SRAM共通）")
         expect(getSpecificationValueLabel("chain_standard", "sram_flattop")).toBe("SRAM Flattop")
+        expect(getSpecificationValueLabel("chain_standard", "sram_eagle")).toBe("SRAM Eagle")
+        expect(getSpecificationValueLabel("chain_standard", "sram_t_type")).toBe("SRAM T-Type")
+        expect(getSpecificationValueLabel("chain_standard", "shimano_linkglide"))
+            .toBe("Shimano LinkGlide")
         expect(getSpecificationValueLabel("chain_standard", "campagnolo")).toBe("Campagnolo")
         expect(getSpecificationValueLabel(
             "chain_standard",
             "shimano_hg,campagnolo",
-        )).toBe("Shimano HG／Campagnolo")
+        )).toBe("HG（Shimano／SRAM共通）／Campagnolo")
         expect(getSpecificationValueLabel("brake_actuation", "hydraulic")).toBe("油圧")
         expect(getSpecificationValueLabel("brake_actuation", "mechanical")).toBe("機械式")
         expect(getSpecificationValueLabel("brake_fluid", "mineral_oil")).toBe("ミネラルオイル")
@@ -1200,7 +1204,7 @@ describe("evaluatePartCompatibility", () => {
 
     // 複数フリーボディ対応のホイールは、対応集合に含まれるカセットを適合と判定
     it("複数フリーボディ対応のホイールは集合内のカセットを適合とする", () => {
-        // Shimano HG・SRAM XDR対応ホイールとXDRカセット
+        // HG（Shimano／SRAM共通）・SRAM XDR対応ホイールとXDRカセット
         const wheel = createPart(1, "Wheel", "wheel", {
             freehub_body: "shimano_hg,sram_xdr",
         })
@@ -1219,7 +1223,7 @@ describe("evaluatePartCompatibility", () => {
 
     // 対応集合に含まれないカセットは非互換と判定
     it("複数フリーボディ対応のホイールでも集合外のカセットは非互換にする", () => {
-        // Shimano HG・SRAM XDR対応ホイールとCampagnoloカセット
+        // HG（Shimano／SRAM共通）・SRAM XDR対応ホイールとCampagnoloカセット
         const wheel = createPart(1, "Wheel", "wheel", {
             freehub_body: "shimano_hg,sram_xdr",
         })
@@ -1280,7 +1284,7 @@ describe("evaluatePartCompatibility", () => {
 
     // 複数対応ホイールでも受入対象を含めばXDカセットは適合
     it("複数対応ホイールは受入対象のXDカセットを適合とする", () => {
-        // Shimano HG・SRAM XDR対応ホイールとXDカセット
+        // HG（Shimano／SRAM共通）・SRAM XDR対応ホイールとXDカセット
         const wheel = createPart(1, "Wheel", "wheel", {
             freehub_body: "shimano_hg,sram_xdr",
         })
@@ -1298,8 +1302,8 @@ describe("evaluatePartCompatibility", () => {
     })
 
     // 受入対象を持たないホイールはXDカセットを非互換にする
-    it("Shimano HG専用ホイールはXDカセットを非互換にする", () => {
-        // Shimano HG専用ドライバのホイールとXDカセット
+    it("HG（Shimano／SRAM共通）専用ホイールはXDカセットを非互換にする", () => {
+        // HG（Shimano／SRAM共通）専用ドライバのホイールとXDカセット
         const wheel = createPart(1, "Wheel", "wheel", {
             freehub_body: "shimano_hg",
         })
@@ -1604,9 +1608,48 @@ describe("evaluatePartCompatibility", () => {
 
 // チェーン規格・容量上限・ブレーキ方式の判定を確認
 describe("追加した規格の判定", () => {
+    // Eagle規格のチェーンはHG規格のカセットに適合しない
+    it("Eagle規格のチェーンとHG規格のカセットは非互換にする", () => {
+        // Eagle規格のチェーンとHG規格のカセット
+        const chain = createPart(1, "Eagle Chain", "chain", {
+            chain_standard: "sram_eagle",
+        })
+        const cassette = createPart(2, "HG Cassette", "cassette", {
+            chain_standard: "shimano_hg",
+        })
+
+        const result = evaluatePartCompatibility(
+            chain,
+            createPartSlot("chain"),
+            {cassette},
+        )
+
+        expect(result?.status).toBe("incompatible")
+        expect(result?.reasons.join("、")).toContain("チェーン規格")
+    })
+
     // チェーンとカセットの規格が一致する場合は適合
+    it("Eagle規格同士のチェーンとカセットは適合する", () => {
+        // Eagle規格のチェーンとカセット
+        const chain = createPart(1, "Eagle Chain", "chain", {
+            chain_standard: "sram_eagle",
+        })
+        const cassette = createPart(2, "Eagle Cassette", "cassette", {
+            chain_standard: "sram_eagle",
+        })
+
+        const result = evaluatePartCompatibility(
+            chain,
+            createPartSlot("chain"),
+            {cassette},
+        )
+
+        expect(result?.status).toBe("compatible")
+    })
+
+    // HG規格同士のチェーンとカセットは段数が同じなら適合する
     it("チェーン規格が一致するチェーンとカセットは適合する", () => {
-        // Shimano HG対応のチェーンとカセット
+        // HG（Shimano／SRAM共通）対応のチェーンとカセット
         const chain = createPart(1, "Chain", "chain", {chain_standard: "shimano_hg"})
         const cassette = createPart(2, "Cassette", "cassette", {chain_standard: "shimano_hg"})
 
@@ -1622,7 +1665,7 @@ describe("追加した規格の判定", () => {
 
     // チェーンとカセットの規格が一致しない場合は非互換
     it("チェーン規格が一致しないチェーンとカセットは非互換にする", () => {
-        // SRAM Flattop専用チェーンとShimano HGカセット
+        // SRAM Flattop専用チェーンとHG（Shimano／SRAM共通）カセット
         const chain = createPart(1, "Chain", "chain", {chain_standard: "sram_flattop"})
         const cassette = createPart(2, "Cassette", "cassette", {chain_standard: "shimano_hg"})
 
@@ -1658,7 +1701,7 @@ describe("追加した規格の判定", () => {
 
     // カンマ区切りの対応規格が交差しない場合は非互換
     it("チェーン規格がカンマ区切りで交差しなければ非互換にする", () => {
-        // Campagnolo専用チェーンとShimano HG・SRAM Flattop対応カセット
+        // Campagnolo専用チェーンとHG（Shimano／SRAM共通）・SRAM Flattop対応カセット
         const chain = createPart(1, "Chain", "chain", {chain_standard: "campagnolo"})
         const cassette = createPart(2, "Cassette", "cassette", {
             chain_standard: "shimano_hg,sram_flattop",
@@ -1699,37 +1742,10 @@ describe("追加した規格の判定", () => {
         },
     )
 
-    // チェーン規格はクランクとも比較する（一致・不一致）
-    it.each([
-        // 規格が一致する組み合わせと一致しない組み合わせ
-        ["campagnolo", "campagnolo", "compatible"],
-        ["campagnolo", "shimano_hg", "incompatible"],
-    ])(
-        "チェーン規格が%sのチェーンと%sのクランクは%sにする",
-        (chainStandard, cranksetStandard, expectedStatus) => {
-            // チェーン規格が異なるチェーンとクランク
-            const chain = createPart(1, "Chain", "chain", {
-                chain_standard: chainStandard,
-            })
-            const crankset = createPart(2, "Crankset", "crankset", {
-                chain_standard: cranksetStandard,
-            })
-
-            const result = evaluatePartCompatibility(
-                crankset,
-                createPartSlot("crankset"),
-                {chain},
-            )
-
-            expect(result?.status).toBe(expectedStatus)
-        },
-    )
-
     // チェーン規格が片側だけ未登録なら未確認
     it.each([
         ["カセット", "cassette"],
         ["リアディレイラー", "rear_derailleur"],
-        ["クランク", "crankset"],
     ])("チェーン規格が片側だけ未登録のチェーンと%sは未確認にする", (
         _label,
         selectedCategory,

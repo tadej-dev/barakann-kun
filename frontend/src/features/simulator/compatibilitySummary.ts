@@ -15,7 +15,7 @@ export type CompatibilitySummaryItem = {
     title: string
 }
 
-// 状態ごとの1行(例: 非互換：ホイール径（フレーム） フリーボディ（カセット：Shimano HG／SRAM XDR）)
+// 状態ごとの1行(例: 非互換：ホイール径（フレーム） フリーボディ（カセット：HG（Shimano／SRAM共通）／SRAM XDR）)
 export type CompatibilitySummaryLine = {
     status: CompatibilityStatus
     label: string

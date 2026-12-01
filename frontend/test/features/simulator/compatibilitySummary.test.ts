@@ -49,7 +49,7 @@ describe("buildCompatibilitySummary", () => {
 
         expect(lines.map((line) => line.label)).toEqual(["非互換", "互換"])
         expect(lines[0]?.items[0]?.text).toBe(
-            "フリーボディ（カセットスプロケット：Shimano HG／SRAM XDR）",
+            "フリーボディ（カセットスプロケット：HG（Shimano／SRAM共通）／SRAM XDR）",
         )
         expect(lines[1]?.items[0]?.text).toBe("ホイール径")
     })

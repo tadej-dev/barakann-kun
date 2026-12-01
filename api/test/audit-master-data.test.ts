@@ -421,6 +421,38 @@ describe("マスターデータ監査", () => {
         )
     })
 
+    // 追加したチェーン規格は監査を通過する
+    it.each([
+        ["sram_eagle"],
+        ["sram_t_type"],
+        ["shimano_linkglide"],
+    ])("チェーン規格 %s は失敗にならない", (chainStandard) => {
+        const data = createValidData()
+        addPartWithSpecs(data, CHAIN_CATEGORY_ID, {
+            chain_standard: chainStandard,
+            drivetrain_speed: "12",
+        })
+
+        const result = audit(data)
+
+        expect(result.failures).toEqual([])
+    })
+
+    // クランクのチェーン規格は許可しない
+    it("クランクのチェーン規格は規格キーの逸脱として失敗になる", () => {
+        const data = createValidData()
+        addPartWithSpecs(data, CRANKSET_CATEGORY_ID, {
+            chain_standard: "shimano_hg",
+            chainring_count: "2",
+        })
+
+        const result = audit(data)
+
+        expect(result.failures).toContain(
+            "[規格キーの逸脱] パーツ100(id 100) の chain_standard はカテゴリ crankset では未定義",
+        )
+    })
+
     // カテゴリーで許可していない規格キーは失敗になる
     it("カテゴリー違いの規格キーを失敗として検出", () => {
         const data = createValidData()
@@ -893,23 +925,30 @@ describe("マスターデータ監査(SQL結合)", () => {
         sqlite.close()
     })
 
-    // 実データの付属品欠落は microSHIFT 369 の6件だけ
-    it("実データの付属品欠落の通知は microSHIFT 369 の6件だけ", () => {
+    // 実データでは付属品欠落の通知が出ない
+    it("実データの付属品欠落の通知は無い", () => {
         const {sqlite} = createSqliteD1()
         applyMigrations(sqlite)
         const result = audit(loadAuditData(sqlite))
         // フレームの規格に関する通知と区別するため付属品の通知だけを抜き出す
         const notices = result.notices.filter((notice) => notice.startsWith("[付属品なし]"))
 
-        expect(notices).toHaveLength(6)
-        for (const notice of notices) {
-            expect(notice).toContain(
-                "microSHIFT Sword Mechanical Disc Groupset 2x10(id 369)",
-            )
-        }
-        const categories = notices.map((notice) =>
-            Number(notice.match(/カテゴリ (\d+)/)?.[1]))
-        expect(categories).toEqual([3, 4, 5, 6, 7, 8])
+        expect(notices).toEqual([])
+        sqlite.close()
+    })
+
+    // microSHIFTのブランド・パーツ・規格は削除済み
+    it("microSHIFTのデータは削除されている", () => {
+        const {sqlite} = createSqliteD1()
+        applyMigrations(sqlite)
+        const data = loadAuditData(sqlite)
+
+        const brandCount = sqlite.prepare(
+            "SELECT COUNT(*) AS count FROM brands WHERE name = 'microSHIFT'",
+        ).get() as {count: number}
+        expect(brandCount.count).toBe(0)
+        expect(data.parts.some((part) => part.id === 369)).toBe(false)
+        expect(data.specifications.some((row) => row.part_id === 369)).toBe(false)
         sqlite.close()
     })
 
@@ -952,6 +991,19 @@ describe("マスターデータ監査(SQL結合)", () => {
         )
         expect(s5FrontMin?.spec_value).toBe("160")
         expect(s5RearMin?.spec_value).toBe("140")
+        // クランクのチェーン規格は判定対象から外したため登録されていない
+        const crankChainStandard = data.specifications.filter(
+            (row) => row.spec_key === "chain_standard" &&
+                data.categories.find((category) => category.id ===
+                    data.parts.find((part) => part.id === row.part_id)?.category_id)?.key ===
+                    "crankset",
+        )
+        expect(crankChainStandard).toEqual([])
+        // Eagle規格のカセットが登録されている
+        const eagleCassette = data.specifications.find(
+            (row) => row.part_id === 549 && row.spec_key === "chain_standard",
+        )
+        expect(eagleCassette?.spec_value).toBe("sram_eagle")
         // 前後で最大径が異なるフレームは前後別の最大径を持つ
         const foilFrontMax = data.specifications.find(
             (row) => row.part_id === 9 && row.spec_key === "max_rotor_diameter_front_mm",
@@ -993,8 +1045,9 @@ describe("マスターデータ監査(SQL結合)", () => {
             notice.startsWith("[ステアラ規格なし]"))).toHaveLength(2)
         expect(result.notices.filter((notice) =>
             notice.startsWith("[コックピット交換可否なし]"))).toHaveLength(6)
+        // microSHIFTを削除したため付属品欠落の通知は無い
         expect(result.notices.filter((notice) =>
-            notice.startsWith("[付属品なし]"))).toHaveLength(6)
+            notice.startsWith("[付属品なし]"))).toHaveLength(0)
         sqlite.close()
     })
 
