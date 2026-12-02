@@ -17,6 +17,7 @@
 //   11. フレームの占有カテゴリに同梱品がない(ハンドル・ステムは1組)
 //   12. フレームの必須規格(ホイール径・BB規格など)が未登録
 //   13. フレームのシートポスト径が無く、専用シートポストの占有もない
+//   14. カセット名の最大歯数と max_sprocket_teeth の不一致・未登録
 // 通知だけにするもの(exit 0):
 //   1. フレーム以外の占有カテゴリに対応する同梱品がない(一覧を表示)
 //   2. フロントフォークの規格が未登録のフレーム(件数のみ)
@@ -979,6 +980,45 @@ function collectFrameSteererNotices(frames, specsByPart, blockedKeysByPart) {
     return notices;
 }
 
+
+// カセット名の歯数範囲と max_sprocket_teeth の整合を検査する
+// 型番の誤りや最大歯数の登録漏れを検出する
+function collectCassetteToothRangeIssues(parts, categoryKeyById, specsByPart) {
+    const findings = [];
+
+    for (const part of parts) {
+        // カセット以外は対象外
+        if (categoryKeyById.get(part.category_id) !== "cassette") continue;
+        // 名前に「11-34T」のような歯数範囲が無ければ対象外
+        const range = part.name.match(/(\d+)\s*-\s*(\d+)T/i);
+        // 歯数範囲が無い製品は型式だけのため検査しない
+        if (!range) continue;
+        // 名前から読み取った最大歯数
+        const nameMaxTeeth = Number(range[2]);
+        // 登録されている最大歯数
+        const registeredMaxTeeth = specsByPart.get(part.id)?.get("max_sprocket_teeth");
+
+        // 最大歯数が未登録
+        if (!registeredMaxTeeth) {
+            findings.push(
+                `[最大歯数なし] ${partLabel(part, part.id)} は名前に${nameMaxTeeth}Tを含むが、` +
+                    "max_sprocket_teethが未登録",
+            );
+            continue;
+        }
+
+        // 名前の最大歯数と登録値が一致しない
+        if (Number(registeredMaxTeeth) !== nameMaxTeeth) {
+            findings.push(
+                `[最大歯数不一致] ${partLabel(part, part.id)} の名前は${nameMaxTeeth}Tだが、` +
+                    `max_sprocket_teethは${registeredMaxTeeth}`,
+            );
+        }
+    }
+
+    return findings;
+}
+
 // 任意規格(最大ローター径)が未登録のフレームを通知として集める
 function collectFrameOptionalSpecNotices(frames, specsByPart) {
     const notices = [];
@@ -1193,6 +1233,7 @@ export function auditMasterData(data) {
         ...collectMissingRequiredSpecs(data.parts, categoryKeyById, specsByPart),
         ...collectMissingFrameSpecs(frames, specsByPart),
         ...collectMissingFrameConditionalSpecs(frames, specsByPart, blockedKeysByPart),
+        ...collectCassetteToothRangeIssues(data.parts, categoryKeyById, specsByPart),
         ...collectWeightBreakdownIssues(frames, specsByPart),
         ...collectPlatformIssues(frames, blockedByPart, itemsByPart),
         ...missingIncludedItems.failures,

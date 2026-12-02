@@ -177,6 +177,22 @@ function addPartWithSpecs(
     }
 }
 
+
+// 名前を指定してパーツと規格を追加する
+function addPartWithNameAndSpecs(
+    data: AuditData,
+    categoryId: number,
+    name: string,
+    specs: Record<string, string>,
+): void {
+    // 既存のパーツと重ならないID
+    const partId = 100
+    data.parts.push({...createPart(partId, categoryId), name})
+    for (const [specKey, specValue] of Object.entries(specs)) {
+        data.specifications.push({part_id: partId, spec_key: specKey, spec_value: specValue})
+    }
+}
+
 // 規格値の逸脱ケース(カテゴリー・規格キー・不正な値・期待する理由・補う規格)
 type SpecValueCase = {
     categoryId: number // パーツのカテゴリーID
@@ -451,6 +467,65 @@ describe("マスターデータ監査", () => {
         expect(result.failures).toContain(
             "[規格キーの逸脱] パーツ100(id 100) の chain_standard はカテゴリ crankset では未定義",
         )
+    })
+
+
+    // カセット名の歯数範囲と最大歯数が一致していれば失敗にしない
+    it("カセット名の歯数範囲と最大歯数が一致すれば失敗にしない", () => {
+        const data = createValidData()
+        addPartWithNameAndSpecs(data, CASSETTE_CATEGORY_ID, "Cassette 11-34T", {
+            chain_standard: "shimano_hg",
+            drivetrain_speed: "12",
+            max_sprocket_teeth: "34",
+        })
+
+        const result = audit(data)
+
+        expect(result.failures).toEqual([])
+    })
+
+    // カセット名の最大歯数と登録値が違えば失敗になる
+    it("カセット名の最大歯数と登録値が違えば失敗になる", () => {
+        const data = createValidData()
+        addPartWithNameAndSpecs(data, CASSETTE_CATEGORY_ID, "Cassette 11-30T", {
+            chain_standard: "shimano_hg",
+            drivetrain_speed: "12",
+            max_sprocket_teeth: "34",
+        })
+
+        const result = audit(data)
+
+        expect(result.failures).toContain(
+            "[最大歯数不一致] Cassette 11-30T(id 100) の名前は30Tだが、max_sprocket_teethは34",
+        )
+    })
+
+    // カセット名に歯数範囲があるのに最大歯数が未登録なら失敗になる
+    it("カセットの最大歯数が未登録なら失敗になる", () => {
+        const data = createValidData()
+        addPartWithNameAndSpecs(data, CASSETTE_CATEGORY_ID, "Cassette 11-34T", {
+            chain_standard: "shimano_hg",
+            drivetrain_speed: "12",
+        })
+
+        const result = audit(data)
+
+        expect(result.failures).toContain(
+            "[最大歯数なし] Cassette 11-34T(id 100) は名前に34Tを含むが、max_sprocket_teethが未登録",
+        )
+    })
+
+    // 名前に歯数範囲が無いカセットは検査しない
+    it("名前に歯数範囲が無いカセットは検査しない", () => {
+        const data = createValidData()
+        addPartWithNameAndSpecs(data, CASSETTE_CATEGORY_ID, "Cassette Sprocket", {
+            chain_standard: "shimano_hg",
+            drivetrain_speed: "12",
+        })
+
+        const result = audit(data)
+
+        expect(result.failures).toEqual([])
     })
 
     // カテゴリーで許可していない規格キーは失敗になる
@@ -934,6 +1009,35 @@ describe("マスターデータ監査(SQL結合)", () => {
         const notices = result.notices.filter((notice) => notice.startsWith("[付属品なし]"))
 
         expect(notices).toEqual([])
+        sqlite.close()
+    })
+
+    // カセットの型番と最大歯数が公式の値と一致している
+    it("カセットの型番と最大歯数は修正済みの値のまま", () => {
+        const {sqlite} = createSqliteD1()
+        applyMigrations(sqlite)
+        const data = loadAuditData(sqlite)
+
+        // 398は11-30Tが公式に存在しないため削除済み
+        expect(data.parts.some((part) => part.id === 398)).toBe(false)
+        // 308はCS-R8101-12 11-34Tへ改名し、重量・価格・規格を修正済み
+        const grx = data.parts.find((part) => part.id === 308)
+        expect(grx?.name).toBe("Shimano Ultegra CS-R8101-12 11-34T Cassette")
+        expect(grx?.model_name).toBe("Shimano Ultegra CS-R8101-12 Cassette")
+        expect(grx?.weight).toBe(345)
+        // 価格は監査の対象外のためDBから直接確認する
+        const grxPrice = sqlite.prepare(
+            "SELECT price FROM parts WHERE id = 308",
+        ).get() as {price: number}
+        expect(grxPrice.price).toBe(14884)
+        const grxMax = data.specifications.find(
+            (row) => row.part_id === 308 && row.spec_key === "max_sprocket_teeth",
+        )
+        expect(grxMax?.spec_value).toBe("34")
+        const grxChain = data.specifications.find(
+            (row) => row.part_id === 308 && row.spec_key === "chain_standard",
+        )
+        expect(grxChain?.spec_value).toBe("shimano_hg")
         sqlite.close()
     })
 
