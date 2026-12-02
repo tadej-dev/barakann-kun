@@ -62,6 +62,7 @@ type SpecificationRow = {
 type AuditData = {
     parts: PartRow[] // パーツ本体
     categories: CategoryRow[] // カテゴリー
+    brands: {id: number; name: string}[] // ブランド
     blockedCategories: BlockedCategoryRow[] // 専用パーツが占有するカテゴリー
     includedItems: IncludedItemRow[] // 同梱品
     specifications: SpecificationRow[] // 規格
@@ -150,11 +151,13 @@ function addFrameSpecs(data: AuditData, partId: number, excludedKeys: string[] =
     }
 }
 
-// 失敗も通知もない最小の監査データ(フレーム1件)を作る
+// 失敗が無い最小の監査データ(フレーム1件)を作る
+// 未使用のカテゴリー・ブランドは通知になるため、通知の検証では除外する
 function createValidData(): AuditData {
     const data: AuditData = {
         parts: [createPart(1, FRAME_CATEGORY_ID)],
         categories: CATEGORIES.map((category) => ({...category})),
+        brands: [{id: 1, name: "Test Brand"}],
         blockedCategories: [],
         includedItems: [],
         specifications: [],
@@ -191,6 +194,15 @@ function addPartWithNameAndSpecs(
     for (const [specKey, specValue] of Object.entries(specs)) {
         data.specifications.push({part_id: partId, spec_key: specKey, spec_value: specValue})
     }
+}
+
+
+// 最小データ固有の通知（使用していないカテゴリー・ブランド）を除く
+function withoutFixtureNotices(notices: string[]): string[] {
+    return notices.filter((notice) =>
+        !notice.startsWith("[パーツの無いカテゴリー]") &&
+        !notice.startsWith("[パーツの無いブランド]"),
+    )
 }
 
 // 規格値の逸脱ケース(カテゴリー・規格キー・不正な値・期待する理由・補う規格)
@@ -276,11 +288,11 @@ const SPEC_VALUE_CASES: SpecValueCase[] = [
 // 監査の失敗・通知・正常系を検証
 describe("マスターデータ監査", () => {
     // 問題のないデータは失敗も通知もない
-    it("問題のないデータは失敗も通知もない", () => {
+    it("問題のないデータは失敗も実質的な通知もない", () => {
         const result = audit(createValidData())
 
         expect(result.failures).toEqual([])
-        expect(result.notices).toEqual([])
+        expect(withoutFixtureNotices(result.notices)).toEqual([])
         expect(result.progress.framesWithoutForkSpecs).toEqual([])
         expect(result.progress.framesWithoutWeightScope).toEqual([])
     })
@@ -528,6 +540,119 @@ describe("マスターデータ監査", () => {
         expect(result.failures).toEqual([])
     })
 
+
+    // パーツの無いブランドは通知として集める
+    it("パーツの無いブランドを通知する", () => {
+        const data = createValidData()
+        data.brands.push({id: 2, name: "Empty Brand"})
+
+        const result = audit(data)
+
+        expect(result.notices).toContain(
+            "[パーツの無いブランド] 1件: Empty Brand",
+        )
+    })
+
+    // パーツの無いカテゴリーは通知として集める
+    it("パーツの無いカテゴリーを通知する", () => {
+        const data = createValidData()
+
+        const result = audit(data)
+
+        expect(result.notices.some((notice) =>
+            notice.startsWith("[パーツの無いカテゴリー]"))).toBe(true)
+    })
+
+    // どのカテゴリーでも許可していない規格キーは通知として集める
+    it("どのカテゴリーでも許可していない規格キーを通知する", () => {
+        const data = createValidData()
+        data.specifications.push({
+            part_id: 1,
+            spec_key: "unknown_spec",
+            spec_value: "x",
+        })
+
+        const result = audit(data)
+
+        expect(result.notices).toContain(
+            "[未使用の規格キー] unknown_spec はどのカテゴリーでも許可されていない",
+        )
+    })
+
+
+    // 孤立ブランドが無ければ通知しない
+    it("孤立ブランドが無ければ通知しない", () => {
+        const data = createValidData()
+
+        const result = audit(data)
+
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[パーツの無いブランド]"))).toEqual([])
+    })
+
+    // 孤立ブランドは件数と名前を1件にまとめて通知する
+    it("孤立ブランドは件数と名前をまとめて通知する", () => {
+        const data = createValidData()
+        data.brands.push({id: 2, name: "A Brand"}, {id: 3, name: "B Brand"})
+
+        const result = audit(data)
+
+        expect(result.notices).toContain("[パーツの無いブランド] 2件: A Brand、B Brand")
+    })
+
+    // 空のカテゴリーはキーとIDを完全一致で通知する
+    it("空のカテゴリーはキーとIDを通知する", () => {
+        const data = createValidData()
+
+        const result = audit(data)
+
+        expect(result.notices).toContain("[パーツの無いカテゴリー] groupset(id 2)")
+        expect(result.notices).toContain("[パーツの無いカテゴリー] saddle(id 20)")
+    })
+
+    // 未知の規格キーは重複を除いて通知する
+    it("未知の規格キーは重複を除いて通知する", () => {
+        const data = createValidData()
+        data.specifications.push(
+            {part_id: 1, spec_key: "unknown_a", spec_value: "x"},
+            {part_id: 1, spec_key: "unknown_a", spec_value: "y"},
+            {part_id: 1, spec_key: "unknown_b", spec_value: "z"},
+        )
+
+        const result = audit(data)
+        const notices = result.notices.filter((notice) =>
+            notice.startsWith("[未使用の規格キー]"))
+
+        expect(notices).toEqual([
+            "[未使用の規格キー] unknown_a はどのカテゴリーでも許可されていない",
+            "[未使用の規格キー] unknown_b はどのカテゴリーでも許可されていない",
+        ])
+    })
+
+    // 別カテゴリーで許可されているキーは未使用として通知しない
+    it("別カテゴリーで許可されているキーは未使用として通知しない", () => {
+        const data = createValidData()
+        // フレームには許可されていないキーを、許可されるカテゴリーのパーツに付ける
+        addPartWithSpecs(data, BRAKE_PAD_CATEGORY_ID, {
+            pad_family: "shimano_road_flat_mount",
+        })
+
+        const result = audit(data)
+
+        // 別カテゴリーでは許可されているため未使用の通知は出ない
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[未使用の規格キー]"))).toEqual([])
+        // フレームへ付ければカテゴリー違いとして失敗する
+        data.specifications.push({
+            part_id: 1,
+            spec_key: "pad_family",
+            spec_value: "shimano_road_flat_mount",
+        })
+        expect(audit(data).failures).toContain(
+            "[規格キーの逸脱] パーツ1(id 1) の pad_family はカテゴリ frame では未定義",
+        )
+    })
+
     // カテゴリーで許可していない規格キーは失敗になる
     it("カテゴリー違いの規格キーを失敗として検出", () => {
         const data = createValidData()
@@ -614,7 +739,7 @@ describe("マスターデータ監査", () => {
         const result = audit(data)
 
         expect(result.failures).toEqual([])
-        expect(result.notices).toEqual([
+        expect(withoutFixtureNotices(result.notices)).toEqual([
             "[ステアラ規格なし] パーツ1(id 1) はステアラ規格(steerer_standard)が" +
                 "未登録で、コラム径の適合を確認できない",
         ])
@@ -702,8 +827,8 @@ describe("マスターデータ監査", () => {
 
         const result = audit(data)
 
-        expect(result.notices).toHaveLength(1)
-        expect(result.notices[0]).toContain("steerer_standard")
+        expect(withoutFixtureNotices(result.notices)).toHaveLength(1)
+        expect(withoutFixtureNotices(result.notices)[0]).toContain("steerer_standard")
     })
 
     // 専用ステムを同梱していても交換できるならステアラ規格の欠落を通知する
@@ -799,7 +924,7 @@ describe("マスターデータ監査", () => {
         const result = audit(data)
 
         expect(result.failures).toEqual([])
-        expect(result.notices).toEqual([
+        expect(withoutFixtureNotices(result.notices)).toEqual([
             "[最大ローター径なし] パーツ1(id 1) は最大ローター径(max_rotor_diameter_mm)が" +
                 "未登録（任意規格）",
         ])
@@ -822,7 +947,7 @@ describe("マスターデータ監査", () => {
         const occupiedResult = audit(occupied)
 
         expect(occupiedResult.failures).toEqual([])
-        expect(occupiedResult.notices).toEqual([
+        expect(withoutFixtureNotices(occupiedResult.notices)).toEqual([
             "[コックピット交換可否なし] パーツ1(id 1) はステムを占有するが、" +
                 "cockpit_replaceable が未登録",
         ])
@@ -835,7 +960,7 @@ describe("マスターデータ監査", () => {
         const notOccupiedResult = audit(notOccupied)
 
         // ステムを占有していなければ標準ステムを選べるため通知しない
-        expect(notOccupiedResult.notices).toEqual([])
+        expect(withoutFixtureNotices(notOccupiedResult.notices)).toEqual([])
     })
 
     // フロントフォーク込みの重量で内訳の合計が一致しなければ失敗になる
@@ -877,7 +1002,7 @@ describe("マスターデータ監査", () => {
         expect(result.failures).toEqual([
             "[付属品なし] パーツ1(id 1) はカテゴリ 19 を占有するが、対応する同梱品がない",
         ])
-        expect(result.notices).toEqual([])
+        expect(withoutFixtureNotices(result.notices)).toEqual([])
     })
 
     // フレーム以外の占有カテゴリーに対応する同梱品がなければ通知だけにする
@@ -894,7 +1019,7 @@ describe("マスターデータ監査", () => {
         const result = audit(data)
 
         expect(result.failures).toEqual([])
-        expect(result.notices).toEqual([
+        expect(withoutFixtureNotices(result.notices)).toEqual([
             "[付属品なし] パーツ2(id 2) はカテゴリ 6 を占有するが、対応する同梱品がない",
         ])
     })
@@ -916,7 +1041,7 @@ describe("マスターデータ監査", () => {
         const stemResult = audit(stemIncluded)
 
         expect(stemResult.failures).toEqual([])
-        expect(stemResult.notices).toEqual([])
+        expect(withoutFixtureNotices(stemResult.notices)).toEqual([])
 
         const handlebarIncluded = createValidData()
         handlebarIncluded.blockedCategories.push(
@@ -933,7 +1058,7 @@ describe("マスターデータ監査", () => {
         const handlebarResult = audit(handlebarIncluded)
 
         expect(handlebarResult.failures).toEqual([])
-        expect(handlebarResult.notices).toEqual([])
+        expect(withoutFixtureNotices(handlebarResult.notices)).toEqual([])
     })
 
     // 自身がハンドル・ステムのパーツは一体型として組の照合対象から外す
@@ -949,7 +1074,7 @@ describe("マスターデータ監査", () => {
         const result = audit(data)
 
         expect(result.failures).toEqual([])
-        expect(result.notices).toEqual([])
+        expect(withoutFixtureNotices(result.notices)).toEqual([])
     })
 
     // フロントフォーク規格・重量の範囲の未登録は進捗として通知に回す
@@ -964,7 +1089,7 @@ describe("マスターデータ監査", () => {
         const result = audit(data)
 
         expect(result.failures).toEqual([])
-        expect(result.notices).toEqual([])
+        expect(withoutFixtureNotices(result.notices)).toEqual([])
         expect(result.progress.framesWithoutForkSpecs).toHaveLength(1)
         expect(result.progress.framesWithoutWeightScope).toHaveLength(1)
     })
@@ -975,6 +1100,7 @@ function loadAuditData(sqlite: ReturnType<typeof createSqliteD1>["sqlite"]): Aud
     return {
         parts: sqlite.prepare(AUDIT_QUERIES.parts).all() as PartRow[],
         categories: sqlite.prepare(AUDIT_QUERIES.categories).all() as CategoryRow[],
+        brands: sqlite.prepare(AUDIT_QUERIES.brands).all() as {id: number; name: string}[],
         blockedCategories: sqlite
             .prepare(AUDIT_QUERIES.blockedCategories)
             .all() as BlockedCategoryRow[],
@@ -1038,6 +1164,25 @@ describe("マスターデータ監査(SQL結合)", () => {
             (row) => row.part_id === 308 && row.spec_key === "chain_standard",
         )
         expect(grxChain?.spec_value).toBe("shimano_hg")
+        sqlite.close()
+    })
+
+    // 実データの孤立データ件数は既知の値のまま
+    it("実データの孤立データは既知の件数のまま", () => {
+        const {sqlite} = createSqliteD1()
+        applyMigrations(sqlite)
+        const result = audit(loadAuditData(sqlite))
+
+        // パーツの無いブランドはまとめて1件の通知にする
+        const brandNotices = result.notices.filter((notice) =>
+            notice.startsWith("[パーツの無いブランド]"))
+        expect(brandNotices).toHaveLength(1)
+        expect(brandNotices[0]).toContain("14件")
+        // パーツの無いカテゴリーと未使用の規格キーは無い
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[パーツの無いカテゴリー]"))).toEqual([])
+        expect(result.notices.filter((notice) =>
+            notice.startsWith("[未使用の規格キー]"))).toEqual([])
         sqlite.close()
     })
 

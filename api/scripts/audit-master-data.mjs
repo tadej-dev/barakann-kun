@@ -24,7 +24,10 @@
 //   3. 重量の範囲が未登録のフレーム(件数のみ)
 //   4. フレームの最大ローター径が未登録(任意規格)
 //   5. ステムを占有するフレームのコックピット交換可否が未登録
-//   6. ステアラ規格が無く、専用ステムの占有もないフレーム
+//   6. パーツの無いブランド(件数と一覧)
+//   7. パーツの無いカテゴリー(一覧)
+//   8. どのカテゴリーでも許可していない規格キー(一覧)
+//   9. ステアラ規格が無く、専用ステムの占有もないフレーム
 //      (公式資料に規格の記載が無い場合があるため失敗にしない)
 // 使い方(api ディレクトリで): npm run master:audit
 
@@ -471,6 +474,8 @@ export const AUDIT_QUERIES = {
     parts: "SELECT id, brand_id, category_id, name, model_name, weight FROM parts ORDER BY id;",
     // カテゴリー(パーツ・占有・同梱品の参照先確認に使う)
     categories: "SELECT id, key FROM categories ORDER BY id;",
+    // ブランド(パーツの無いブランドの検出に使う)
+    brands: "SELECT id, name FROM brands ORDER BY id;",
     // 専用パーツが占有するカテゴリー
     blockedCategories:
         "SELECT part_id, category_id FROM part_blocked_categories ORDER BY part_id, category_id;",
@@ -503,6 +508,7 @@ function loadAuditData() {
     return {
         parts: query(AUDIT_QUERIES.parts),
         categories: query(AUDIT_QUERIES.categories),
+        brands: query(AUDIT_QUERIES.brands),
         blockedCategories: query(AUDIT_QUERIES.blockedCategories),
         includedItems: query(AUDIT_QUERIES.includedItems),
         specifications: query(AUDIT_QUERIES.specifications),
@@ -1019,6 +1025,69 @@ function collectCassetteToothRangeIssues(parts, categoryKeyById, specsByPart) {
     return findings;
 }
 
+
+// パーツの無いブランドを通知として集める
+// 今後パーツを追加する予定のブランドを残す場合があるため、通知に留める
+function collectOrphanBrandNotices(brands, parts) {
+    // パーツが存在するブランドID
+    const usedBrandIds = new Set(parts.map((part) => part.brand_id));
+    // パーツが無いブランド名
+    const orphanNames = brands
+        .filter((brand) => !usedBrandIds.has(brand.id))
+        .map((brand) => brand.name);
+
+    // 対象が無ければ通知しない
+    if (orphanNames.length === 0) {
+        return [];
+    }
+
+    return [
+        `[パーツの無いブランド] ${orphanNames.length}件: ${orphanNames.join("、")}`,
+    ];
+}
+
+// パーツの無いカテゴリーを通知として集める
+function collectEmptyCategoryNotices(categories, parts) {
+    const notices = [];
+    // パーツが存在するカテゴリーID
+    const usedCategoryIds = new Set(parts.map((part) => part.category_id));
+
+    for (const category of categories) {
+        // パーツがあるカテゴリーは対象外
+        if (usedCategoryIds.has(category.id)) continue;
+
+        notices.push(`[パーツの無いカテゴリー] ${category.key}(id ${category.id})`);
+    }
+
+    return notices;
+}
+
+// どのカテゴリーでも許可していない規格キーを通知として集める
+// 綴り違いの規格キーは判定に使われないため、登録しても意味がない
+function collectUnknownSpecKeyNotices(specifications) {
+    const notices = [];
+    // カテゴリー別の許可キーをまとめた集合
+    const allowedKeys = new Set(
+        Array.from(CATEGORY_SPEC_KEYS.values()).flatMap((keys) => Array.from(keys)),
+    );
+    // 通知済みの規格キー
+    const reportedKeys = new Set();
+
+    for (const specification of specifications) {
+        // 許可済みのキーは対象外
+        if (allowedKeys.has(specification.spec_key)) continue;
+        // 同じキーは一度だけ通知する
+        if (reportedKeys.has(specification.spec_key)) continue;
+
+        reportedKeys.add(specification.spec_key);
+        notices.push(
+            `[未使用の規格キー] ${specification.spec_key} はどのカテゴリーでも許可されていない`,
+        );
+    }
+
+    return notices;
+}
+
 // 任意規格(最大ローター径)が未登録のフレームを通知として集める
 function collectFrameOptionalSpecNotices(frames, specsByPart) {
     const notices = [];
@@ -1245,6 +1314,9 @@ export function auditMasterData(data) {
             ...missingIncludedItems.notices,
             ...collectFrameSteererNotices(frames, specsByPart, blockedKeysByPart),
             ...collectFrameOptionalSpecNotices(frames, specsByPart),
+            ...collectOrphanBrandNotices(data.brands, data.parts),
+            ...collectEmptyCategoryNotices(data.categories, data.parts),
+            ...collectUnknownSpecKeyNotices(data.specifications),
             ...collectFrameCockpitNotices(frames, specsByPart, blockedKeysByPart),
         ],
         progress: {
