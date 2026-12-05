@@ -22,9 +22,9 @@ function logoutSaveDialog(page: Page): Locator {
 
 // 上部の「選択中の構成」カードに表示された構成名
 function activeConfigNameCard(page: Page): Locator {
-    return page.locator('[data-slot="card"]')
+    return page.locator('[data-slot="frame-panel"]')
         .filter({ has: page.getByText("選択中の構成", { exact: true }) })
-        .locator("p[title]")
+        .locator("h1[title]")
 }
 
 // 保存構成一覧のJSONから、検証済みの項目を取り出す
@@ -322,13 +322,13 @@ test.describe("ログアウト失敗時の表示と復旧", () => {
         })
 
         // 候補の先頭フレームを選び、自動保存の対象を作る
-        const firstRow = simulatorPage.candidatePartsTable
-            .locator("tbody tr[aria-selected]")
+        const firstButton = simulatorPage.candidatePartsTable
+            .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
             .first()
-        await expect(firstRow).toBeVisible()
-        await firstRow.focus()
+        await expect(firstButton).toBeVisible()
+        await firstButton.focus()
         await page.keyboard.press("Enter")
-        await expect(firstRow).toHaveAttribute("aria-selected", "true")
+        await expect(firstButton).toHaveAttribute("aria-pressed", "true")
 
         // 自動保存の待ち時間を待たずにログアウトを開始
         const dialog = await startLogout(page, header)

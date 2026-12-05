@@ -10,9 +10,9 @@ function logoutSaveDialog(page: Page): Locator {
 
 // 上部の「選択中の構成」カードに表示された構成名
 function activeConfigNameCard(page: Page): Locator {
-    return page.locator('[data-slot="card"]')
+    return page.locator('[data-slot="frame-panel"]')
         .filter({ has: page.getByText("選択中の構成", { exact: true }) })
-        .locator("p[title]")
+        .locator("h1[title]")
 }
 
 // アカウントの保存構成のうち、削除に使う項目
@@ -91,16 +91,18 @@ async function ensureInitialAccountConfig(page: Page): Promise<void> {
 // 候補パーツ一覧の先頭（最初のフレーム）を選択
 async function selectFirstFrame(page: Page): Promise<void> {
     // 候補パーツ一覧
-    const candidateTable = page.getByRole("table", { name: "候補パーツ一覧" })
-    // 先頭の候補行
-    const firstRow = candidateTable.locator("tbody tr").first()
+    const candidateRegion = page.getByRole("region", { name: "候補パーツ一覧" })
+    // 先頭の候補カードの選択ボタン
+    const firstButton = candidateRegion
+        .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
+        .first()
 
-    await expect(firstRow).toBeVisible()
-    // 行内のバリエーション操作と競合しないよう、キーボードで選択
-    await firstRow.focus()
+    await expect(firstButton).toBeVisible()
+    // カード内のバリエーション操作と競合しないよう、キーボードで選択
+    await firstButton.focus()
     await page.keyboard.press("Enter")
-    // 選択内容が候補行へ反映されたことを確認
-    await expect(firstRow).toHaveAttribute("aria-selected", "true")
+    // 選択内容が候補カードへ反映されたことを確認
+    await expect(firstButton).toHaveAttribute("aria-pressed", "true")
 }
 
 // 現在のパーツ選択を複製して新しい構成を追加

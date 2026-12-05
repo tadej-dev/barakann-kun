@@ -42,10 +42,14 @@ describe("SummaryCards", () => {
 
         // 値は必ず該当するカードの中に出る（金額と重量の取り違えを検出する）
         expect(
-            screen.getByText("合計金額").closest('[data-slot="card"]')?.textContent,
+            screen
+                .getByText("合計金額")
+                .closest('[data-slot="frame-panel"]')?.textContent,
         ).toContain("1,234,567")
         expect(
-            screen.getByText("完成重量").closest('[data-slot="card"]')?.textContent,
+            screen
+                .getByText("完成重量")
+                .closest('[data-slot="frame-panel"]')?.textContent,
         ).toContain("7,450")
     })
 

@@ -1,16 +1,14 @@
-import {CandidatePartsTable} from "@/components/simulator/candidate-parts/CandidatePartsTable"
-import {useEffect} from "react"
-import type {CSSProperties} from "react"
+import {useEffect, useMemo} from "react"
 
+import {CandidatePartsTable} from "@/components/simulator/candidate-parts/CandidatePartsTable"
 import {ConfigList} from "@/components/simulator/ConfigList"
 import {SelectedPartsTable} from "@/components/simulator/SelectedPartsTable"
 import {SimulatorNotices} from "@/components/simulator/SimulatorNotices"
 import {SummaryCards} from "@/components/simulator/SummaryCards"
 import {
-    SidebarInset,
-    SidebarProvider,
-    SidebarTrigger,
-} from "@/components/ui/sidebar"
+    calculateBuildSectionMetrics,
+    groupCategoriesIntoSections,
+} from "@/features/simulator/buildSections"
 import {useConfigAutoSave} from "@/features/simulator/useConfigAutoSave"
 import {useConfigCollection} from "@/features/simulator/useConfigCollection"
 import {
@@ -21,49 +19,55 @@ import type {Category} from "@/types/category"
 
 // シミュレーター画面のプロパティ
 type SimulatorProps = {
-    categories: Category[]
-    savedBuildsReloadKey?: number
-    autoSaveEnabled?: boolean
+    categories: Category[] // APIから取得したカテゴリー一覧
+    savedBuildsReloadKey?: number // 保存構成一覧の再取得トリガーキー
+    autoSaveEnabled?: boolean // 自動保存を有効にするか
 }
 
-// シミュレーター画面
+// ReUIベースの新デザインを採用したシミュレーター画面本体
 export function Simulator({
-                              categories,
-                              savedBuildsReloadKey = 0,
-                              autoSaveEnabled = true,
-                          }: SimulatorProps) {
-    // コントローラーへ渡すカテゴリーと自動保存の有効状態
+    categories,
+    savedBuildsReloadKey = 0,
+    autoSaveEnabled = true,
+}: SimulatorProps) {
     const controllerProps: UseSimulatorControllerProps = {
         categories,
         autoSaveEnabled,
     }
-    // controllerの戻り値を表示コンポーネントへ配線し、このファイルでは状態を直接変更しない。
     const controller = useSimulatorController(controllerProps)
 
-    // 構成データ(固定枠・追加構成・表示順)は、構成一覧・自動保存・上部カードの構成名で共有するため、ここで1回だけ取得する。
     const collection = useConfigCollection({
         savedBuildsReloadKey,
         activeConfigId: controller.activeConfigId,
         onConfigChange: controller.changeConfig,
     })
-    // 選択中の構成がまだ読み込まれていなければ、保存内容を取得する
-    const activeConfig = collection.orderedConfigs.find((config) =>
-        config.id === controller.activeConfigId)
-    // 選択中構成の内容を読み込み済みか
+
+    const activeConfig = collection.orderedConfigs.find(
+        (config) => config.id === controller.activeConfigId,
+    ) // 選択中の保存済み構成
     const isActiveConfigLoaded = controller.isConfigLoaded(
         controller.activeConfigId,
-    )
+    ) // 選択中構成を読み込み済みか
 
     useEffect(() => {
-        // 一覧準備前・構成未取得・読み込み済みなら選択処理を省略
-        if (!collection.isConfigListReady || !activeConfig || isActiveConfigLoaded) {
+        // 一覧準備前・構成未取得・読み込み済みなら復元処理を省略
+        if (
+            !collection.isConfigListReady ||
+            !activeConfig ||
+            isActiveConfigLoaded
+        ) {
             return
         }
 
         void controller.selectConfig(activeConfig)
-    }, [activeConfig, collection.isConfigListReady, controller, isActiveConfigLoaded])
+    }, [
+        activeConfig,
+        collection.isConfigListReady,
+        controller,
+        isActiveConfigLoaded,
+    ])
 
-    // 選択中のパーツと保存内容を同期する。構成一覧の表示とは独立した処理。
+    // 選択中のパーツと保存内容を自動同期
     useConfigAutoSave({
         collection,
         selectedParts: controller.selectedParts,
@@ -73,53 +77,66 @@ export function Simulator({
         autoSaveEnabled: controller.autoSaveEnabled,
     })
 
-    // 画面レイアウトは表示だけを担当し、選択・保存・復元の状態遷移はcontrollerへ集約する。
+    // APIカテゴリーを4つの部位セクションへ分類
+    const sections = useMemo(
+        () => groupCategoriesIntoSections(categories),
+        [categories],
+    )
+
+    // 部位別重量とスロット完了数を算出
+    const sectionMetrics = useMemo(
+        () =>
+            calculateBuildSectionMetrics(
+                sections,
+                controller.selectedParts,
+                controller.blockedCategoryKeys,
+            ),
+        [controller.blockedCategoryKeys, controller.selectedParts, sections],
+    )
+
     return (
-        // サイドバーの幅と配置を、構成一覧に合わせて調整する。
-        <SidebarProvider
-            className="min-h-[calc(100svh-4rem)] bg-slate-100 [&_[data-slot=sidebar-gap]]:hidden"
-            style={{"--sidebar-width": "19rem"} as CSSProperties}
-        >
-            <ConfigList
-                categories={categories}
-                collection={collection}
-                activeConfigId={controller.activeConfigId}
-                selectedParts={controller.selectedParts}
-                isConfigLoading={controller.isConfigLoading}
-                configErrorMessage={controller.savedBuildError}
-                onConfigChange={controller.changeConfig}
-                onConfigSelect={controller.selectConfig}
-                onConfigPrefetch={controller.prefetchConfig}
-                onClearConfig={controller.clearConfig}
-            />
+        <main className="simulator-theme min-h-[calc(100svh-4rem)] w-full bg-background px-4 py-4 text-foreground sm:px-6">
+            <div className="flex min-w-0 flex-1 flex-col gap-4">
+                <ConfigList
+                    categories={categories}
+                    collection={collection}
+                    activeConfigId={controller.activeConfigId}
+                    selectedParts={controller.selectedParts}
+                    isConfigLoading={controller.isConfigLoading}
+                    configErrorMessage={controller.savedBuildError}
+                    onConfigChange={controller.changeConfig}
+                    onConfigSelect={controller.selectConfig}
+                    onConfigPrefetch={controller.prefetchConfig}
+                    onClearConfig={controller.clearConfig}
+                />
 
-            <SidebarInset className="min-w-0 bg-slate-100 p-4">
-                <section className="min-w-0 flex-1 overflow-hidden rounded-lg border border-slate-300 bg-white p-4">
-                    {/* スマホ幅でサイドバーを開くボタン */}
-                    <div className="mb-3 md:hidden">
-                        <SidebarTrigger aria-label="構成選択を開く" />
-                    </div>
+                <SummaryCards
+                    totalsBreakdown={controller.totalsBreakdown}
+                    activeConfigName={collection.activeConfigName}
+                    selectedParts={controller.selectedParts}
+                    sectionMetrics={sectionMetrics}
+                    onSelectFrame={() => controller.changeCategory("frame")}
+                />
 
-                    <SummaryCards
-                        totalsBreakdown={controller.totalsBreakdown}
-                        activeConfigName={collection.activeConfigName}
-                    />
+                <SimulatorNotices
+                    restoreError={controller.restoreError}
+                    restoreWarning={controller.restoreWarning}
+                />
 
-                    <SimulatorNotices
-                        restoreError={controller.restoreError}
-                        restoreWarning={controller.restoreWarning}
-                    />
-
-                    <div
-                        className="mt-4 grid gap-6 [@media_(orientation:landscape)_and_(min-width:1280px)_and_(min-height:900px)]:grid-cols-2 [@media_(orientation:landscape)_and_(min-width:1280px)_and_(min-height:900px)]:gap-4">
+                <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-12">
+                    <div className="min-w-0 xl:col-span-5">
                         <SelectedPartsTable
                             categories={categories}
+                            sections={sections}
+                            sectionMetrics={sectionMetrics}
                             activeSlotKey={controller.activeSlot.key}
                             selectedParts={controller.selectedParts}
                             blockedCategoryKeys={controller.blockedCategoryKeys}
                             onSlotChange={controller.changeSlot}
                         />
+                    </div>
 
+                    <div className="min-w-0 xl:col-span-7">
                         <CandidatePartsTable
                             key={controller.activeSlot.key}
                             parts={controller.activeParts}
@@ -130,17 +147,26 @@ export function Simulator({
                             isLoading={controller.isLoadingParts}
                             errorMessage={controller.partsError}
                             blockedMessage={controller.blockedMessage}
-                            blockingCategoryNames={controller.blockingCategoryNames}
+                            blockingCategoryNames={
+                                controller.blockingCategoryNames
+                            }
                             blockingPartNames={controller.blockingPartNames}
                             slotPositionLabel={controller.slotPositionLabel}
-                            frameSelected={Boolean(controller.selectedParts.frame)}
-                            onSelectFrame={() => controller.changeCategory("frame")}
+                            frameSelected={Boolean(
+                                controller.selectedParts.frame,
+                            )}
+                            onSelectFrame={() =>
+                                controller.changeCategory("frame")
+                            }
+                            onSlotChange={controller.changeSlot}
                             onSelect={controller.onSelectPart}
-                            onRemoveBlockingParts={controller.onRemoveBlockingParts}
+                            onRemoveBlockingParts={
+                                controller.onRemoveBlockingParts
+                            }
                         />
                     </div>
-                </section>
-            </SidebarInset>
-        </SidebarProvider>
+                </div>
+            </div>
+        </main>
     )
 }

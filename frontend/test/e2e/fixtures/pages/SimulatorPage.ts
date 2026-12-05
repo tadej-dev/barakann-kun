@@ -12,10 +12,10 @@ export class SimulatorPage {
     // 画面内の要素をページから引く
     constructor(page: Page) {
         this.page = page
-        this.selectedPartsTable = page.getByRole("table", {
+        this.selectedPartsTable = page.getByRole("region", {
             name: "選択済みパーツ一覧",
         })
-        this.candidatePartsTable = page.getByRole("table", {
+        this.candidatePartsTable = page.getByRole("region", {
             name: "候補パーツ一覧",
         })
         this.activeConfigCard = page.getByText("選択中の構成", { exact: true })

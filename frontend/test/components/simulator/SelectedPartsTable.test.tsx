@@ -71,20 +71,24 @@ describe("SelectedPartsTable", () => {
         expect(screen.getByText("フレーム")).toBeTruthy()
         expect(screen.getByText("Madone")).toBeTruthy()
         // タイヤ（前後）とシートポストは未選択のまま枠だけを表示
-        expect(screen.getAllByText("未選択")).toHaveLength(3)
+        expect(screen.getAllByText("+ パーツを選ぶ")).toHaveLength(3)
     })
 
     // 選択中の枠は、指定した行だけを強調
     it("選択中の枠だけを選択状態にする", () => {
         renderTable({}, {activeSlotKey: "tire:rear"})
 
-        // 選択状態の行
-        const selectedRows = screen.getAllByRole("row", {selected: true})
+        // 選択状態のボタン項目
+        const selectedButtons = screen
+            .getAllByRole("button")
+            .filter(
+                (button) => button.getAttribute("aria-current") === "true",
+            )
 
-        expect(selectedRows).toHaveLength(1)
-        // 指定した枠（後輪）の行だけが選択状態になる
-        expect(within(selectedRows[0]).getByText("タイヤ")).toBeTruthy()
-        expect(within(selectedRows[0]).getByText("後輪")).toBeTruthy()
+        expect(selectedButtons).toHaveLength(1)
+        // 指定した枠（後輪）の項目だけが選択状態になる
+        expect(within(selectedButtons[0]).getByText("タイヤ")).toBeTruthy()
+        expect(within(selectedButtons[0]).getByText("後輪")).toBeTruthy()
     })
 
     // 行のクリックで、クリックした枠を選択対象にする
@@ -102,21 +106,22 @@ describe("SelectedPartsTable", () => {
         })
     })
 
-    // キーボードでも枠を選べるようにする
-    it("EnterとSpaceキーで選択枠を切り替える", () => {
+    // ネイティブボタンとしてキーボードからフォーカス・選択できることを保証
+    it("キーボードでフォーカスして選択枠を切り替えられるボタンにする", () => {
         // 枠変更の通知先モック
         const onSlotChange = vi.fn()
         renderTable({}, {onSlotChange})
 
-        // キーボード操作の対象行
-        const row = screen.getByText("フレーム").closest("tr") as HTMLElement
+        // キーボード操作の対象ボタン
+        const button = screen
+            .getByText("フレーム")
+            .closest('[data-slot="selected-part-item"]') as HTMLButtonElement
 
-        // キーボードで辿れる行にし、規定の動作（スクロールなど）は止める
-        expect(row.tabIndex).toBe(0)
-        expect(fireEvent.keyDown(row, {key: "Enter"})).toBe(false)
-        expect(fireEvent.keyDown(row, {key: " "})).toBe(false)
+        expect(button.tagName).toBe("BUTTON")
+        expect(button.tabIndex).toBe(0)
+        fireEvent.click(button)
 
-        expect(onSlotChange).toHaveBeenCalledTimes(2)
+        expect(onSlotChange).toHaveBeenCalledTimes(1)
         expect(onSlotChange).toHaveBeenNthCalledWith(1, {
             key: "frame",
             categoryKey: "frame",
@@ -142,8 +147,10 @@ describe("SelectedPartsTable", () => {
             }),
         }, {blockedCategoryKeys: ["seatpost"]})
 
-        // 占有カテゴリの行
-        const row = screen.getByText("シートポスト").closest("tr") as HTMLElement
+        // 占有カテゴリのボタン項目
+        const row = screen
+            .getByText("シートポスト")
+            .closest('[data-slot="selected-part-item"]') as HTMLElement
 
         expect(within(row).getByText("専用シートポスト")).toBeTruthy()
         expect(within(row).getByText("付属品")).toBeTruthy()

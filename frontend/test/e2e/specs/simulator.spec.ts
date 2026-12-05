@@ -32,7 +32,7 @@ type NumberFlowData = {
 
 // 見出し名から上部のサマリーカードを取得
 function summaryCard(page: Page, title: string): Locator {
-    return page.locator('[data-slot="card"]').filter({ hasText: title })
+    return page.locator('[data-slot="frame-panel"]').filter({ hasText: title })
 }
 
 // 合計金額・完成重量カードが表示している数値を読む
@@ -66,48 +66,28 @@ async function seedConfigCollection(
     )
 }
 
-// 候補パーツ表にデータ行が出るまで待つ
+// 候補パーツ一覧に候補カードが出るまで待つ
 async function waitForCandidateRows(table: Locator): Promise<void> {
-    // 読み込み中・空状態の行は1セルなので、複数セルの行が出るまで待つ
+    // 読み込み中・空状態ではなく、候補カードが1件以上出るまで待つ
     await expect.poll(
-        () => table.locator("tbody tr").first().locator("td").count(),
-    ).toBeGreaterThan(1)
+        () => table.locator('[data-slot="candidate-part-card"]').count(),
+    ).toBeGreaterThan(0)
 }
 
-// 候補表の各行のブランド名を読む
+// 候補一覧の各カードのブランド名を読む
 async function readBrands(table: Locator): Promise<string[]> {
-    return await table.locator("tbody tr").evaluateAll((rows) =>
-        rows.map((row) => row.querySelector("td")?.textContent?.trim() ?? ""))
+    return await table
+        .locator('[data-slot="candidate-brand"]')
+        .evaluateAll((elements) =>
+            elements.map((element) => element.textContent?.trim() ?? ""))
 }
 
-// 候補表の見出し名から列位置を求める
-async function findColumnIndex(
-    table: Locator,
-    headerName: string,
-): Promise<number> {
-    // 列見出しの表示名（左から順）
-    const headers = await table.getByRole("columnheader").allInnerTexts()
-    // 見出し名が一致する列の位置（見つからなければ-1）
-    const index = headers.findIndex((header) => header.trim() === headerName)
-
-    // 見出しが無ければ列を特定できないため原因を明示して止める
-    if (index < 0) {
-        throw new Error(`候補パーツ表に見出し「${headerName}」がありません`)
-    }
-
-    return index
-}
-
-// 候補表の指定列を全行から読む
-async function readColumn(
-    table: Locator,
-    columnIndex: number,
-): Promise<string[]> {
-    return await table.locator("tbody tr").evaluateAll(
-        (rows, index) => rows.map((row) =>
-            row.querySelectorAll("td")[index]?.textContent?.trim() ?? ""),
-        columnIndex,
-    )
+// 候補一覧の各カードの重量表記を読む
+async function readWeights(table: Locator): Promise<string[]> {
+    return await table
+        .locator('[data-slot="candidate-weight"]')
+        .evaluateAll((elements) =>
+            elements.map((element) => element.textContent?.trim() ?? ""))
 }
 
 // 「1,137g」のような重量表示から数値を取り出す
@@ -126,14 +106,6 @@ function parsePrice(text: string): number {
     return digits ? Number(digits) : Number.NaN
 }
 
-// 候補表の行から指定列のセル文字列を読む
-async function readRowCell(
-    row: Locator,
-    columnIndex: number,
-): Promise<string> {
-    return await row.getByRole("cell").nth(columnIndex).innerText()
-}
-
 // 数値が昇順に並んでいるか判定
 function isAscending(values: number[]): boolean {
     return values.every((value, index) =>
@@ -146,10 +118,12 @@ function isDescending(values: number[]): boolean {
         index === 0 || values[index - 1] >= value)
 }
 
-// 候補表の先頭行の製品名セルを押して選択
+// 候補一覧の先頭カードの選択ボタンを押して選択
 async function selectFirstCandidate(table: Locator): Promise<void> {
-    // 行の中央ではなく製品名セルを押し、バリエーション選択と取り違えない
-    await table.locator("tbody tr").first().getByRole("cell").nth(1).click()
+    await table
+        .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
+        .first()
+        .click()
 }
 
 // シミュレーター画面の表示・絞り込み・選択・構成切り替えを確認
@@ -257,19 +231,16 @@ test.describe("シミュレーター画面", () => {
         await page.keyboard.press("Escape")
         await expect(page.getByRole("menu")).toHaveCount(0)
 
-        // 重量列の位置と見出しボタン
-        const weightIndex = await findColumnIndex(table, "重量")
         // 重量の並び替えボタン
         const weightHeader = table.getByRole("button", {
-            name: "重量",
-            exact: true,
+            name: "重量（差分）",
         })
 
         // 1回目の押下で重量の昇順に並ぶ
         await weightHeader.click()
         await expect.poll(async () => {
             // 現在の並びの重量一覧
-            const weights = (await readColumn(table, weightIndex)).map(parseWeight)
+            const weights = (await readWeights(table)).map(parseWeight)
 
             return isAscending(weights)
         }).toBe(true)
@@ -278,15 +249,15 @@ test.describe("シミュレーター画面", () => {
         await weightHeader.click()
         await expect.poll(async () => {
             // 現在の並びの重量一覧
-            const weights = (await readColumn(table, weightIndex)).map(parseWeight)
+            const weights = (await readWeights(table)).map(parseWeight)
 
             return isDescending(weights)
         }).toBe(true)
 
         // 先頭のフレームを選び、合計金額・完成重量が0より大きくなる
         await selectFirstCandidate(table)
-        await expect(table.locator("tbody tr").first())
-            .toHaveAttribute("aria-selected", "true")
+        await expect(table.locator('[data-slot="candidate-part-card"]').first())
+            .toHaveAttribute("data-selected", "true")
         await expect.poll(() =>
             readSummaryNumber(summaryCard(page, "合計金額")),
         ).toBeGreaterThan(0)
@@ -295,7 +266,7 @@ test.describe("シミュレーター画面", () => {
         ).toBeGreaterThan(0)
     })
 
-    // 合計金額・重量が候補行の価格・重量の合計と一致することを保証
+    // 合計金額・重量が候補カードの価格・重量の合計と一致することを保証
     test("パーツ選択で合計金額・重量が更新される", async ({
         page,
         simulatorPage,
@@ -303,29 +274,27 @@ test.describe("シミュレーター画面", () => {
         // Cookieと保存領域を消し、未ログインの初期状態から始める
         await resetBrowserState(page)
         await simulatorPage.goto()
-        // 候補パーツ表
+        // 候補パーツ一覧
         const table = simulatorPage.candidatePartsTable
         await waitForCandidateRows(table)
 
-        // 重量加算する付属品が無いフレームに絞り、行の表示値を期待値に使う
+        // 重量加算する付属品が無いフレームに絞り、カードの表示値を期待値に使う
         await page.getByRole("searchbox", { name: "検索" }).fill("Cannondale")
-        // 絞り込んだフレームの候補行
-        const frameRow = table.locator("tbody tr")
+        // 絞り込んだフレームの候補カード
+        const frameCard = table.locator('[data-slot="candidate-part-card"]')
             .filter({ hasText: "Cannondale" })
             .first()
-        await expect(frameRow).toBeVisible()
+        await expect(frameCard).toBeVisible()
 
-        // フレームの価格の列位置
-        const framePriceIndex = await findColumnIndex(table, "価格")
-        // フレームの候補行から読んだ価格
+        // フレームの候補カードから読んだ価格
         const framePrice = parsePrice(
-            await readRowCell(frameRow, framePriceIndex),
+            await frameCard.locator('[data-slot="candidate-price"]').innerText(),
         )
 
-        // フレームを選択し、合計金額が候補行の価格と一致する
-        await frameRow.getByRole("cell").nth(1).click()
-        await expect(table.locator("tbody tr").first())
-            .toHaveAttribute("aria-selected", "true")
+        // フレームを選択し、合計金額が候補カードの価格と一致することを確認
+        await frameCard.locator("button[aria-pressed]").click()
+        await expect(table.locator('[data-slot="candidate-part-card"]').first())
+            .toHaveAttribute("data-selected", "true")
         const priceCard = summaryCard(page, "合計金額") // 合計金額カード
         const weightCard = summaryCard(page, "完成重量") // 完成重量カード
         await expect.poll(() => readSummaryNumber(priceCard)).toBe(framePrice)
@@ -334,33 +303,35 @@ test.describe("シミュレーター画面", () => {
         // 付属品の価格を含む、フレーム選択直後の合計金額
         const frameTotalPrice = await readSummaryNumber(priceCard)
 
-        // 選択済み一覧のサドル行へ選択枠を移す
-        const saddleRow = simulatorPage.selectedPartsTable.getByRole("row", {
-            name: /サドル/,
-        })
+        // 選択済み一覧のサドル枠へ選択枠を移す
+        const saddleRow = simulatorPage.selectedPartsTable
+            .locator('[data-slot="selected-part-item"]')
+            .filter({ hasText: /サドル/ })
         await saddleRow.click()
-        await expect(saddleRow).toHaveAttribute("aria-selected", "true")
+        await expect(saddleRow).toHaveAttribute("aria-current", "true")
         await waitForCandidateRows(table)
 
-        // サドルの価格・重量の列位置（列構成が変わるため読み直す）
-        const saddlePriceIndex = await findColumnIndex(table, "価格")
-        const saddleWeightIndex = await findColumnIndex(table, "重量")
-        // 選択するサドルの候補行から読んだ価格・重量
-        const saddleCandidateRow = table.locator("tbody tr").first()
+        const saddleCandidateCard = table
+            .locator('[data-slot="candidate-part-card"]')
+            .first() // 先頭のサドル候補カード
         const saddlePrice = parsePrice(
-            await readRowCell(saddleCandidateRow, saddlePriceIndex),
-        )
+            await saddleCandidateCard
+                .locator('[data-slot="candidate-price"]')
+                .innerText(),
+        ) // サドルの価格
         const saddleWeight = parseWeight(
-            await readRowCell(saddleCandidateRow, saddleWeightIndex),
-        )
+            await saddleCandidateCard
+                .locator('[data-slot="candidate-weight"]')
+                .innerText(),
+        ) // サドルの重量
 
-        // サドル選択後の合計が、フレームとサドルの行の合計と一致する
+        // サドル選択後の合計が、フレームとサドルの合計と一致することを確認
         await selectFirstCandidate(table)
         await expect.poll(() => readSummaryNumber(priceCard))
             .toBe(frameTotalPrice + saddlePrice)
         await expect.poll(() => readSummaryNumber(weightCard))
             .toBe(frameTotalWeight + saddleWeight)
-        await expect(saddleRow.getByText("未選択")).toHaveCount(0)
+        await expect(saddleRow.getByText("+ パーツを選ぶ")).toHaveCount(0)
     })
 
     // フレームと規格が合わないパーツへ非互換の警告が出ることを保証
@@ -371,50 +342,53 @@ test.describe("シミュレーター画面", () => {
         // Cookieと保存領域を消し、未ログインの初期状態から始める
         await resetBrowserState(page)
         await simulatorPage.goto()
-        // 候補パーツ表
+        // 候補パーツ一覧
         const table = simulatorPage.candidatePartsTable
         await waitForCandidateRows(table)
 
         // 検索でBB規格を持つフレームを1件に絞る
         await page.getByRole("searchbox", { name: "検索" }).fill("Cervelo")
-        await expect(table.locator("tbody tr").first()).toContainText("Cervelo")
+        await expect(table.locator('[data-slot="candidate-part-card"]').first())
+            .toContainText("Cervelo")
         await selectFirstCandidate(table)
-        await expect(table.locator("tbody tr").first())
-            .toHaveAttribute("aria-selected", "true")
+        await expect(table.locator('[data-slot="candidate-part-card"]').first())
+            .toHaveAttribute("data-selected", "true")
 
-        // 選択済み一覧のボトムブラケット行へ選択枠を移す
-        const bottomBracketRow = simulatorPage.selectedPartsTable.getByRole(
-            "row",
-            { name: /ボトムブラケット/ },
-        )
+        // 選択済み一覧のボトムブラケット枠へ選択枠を移す
+        const bottomBracketRow = simulatorPage.selectedPartsTable
+            .locator('[data-slot="selected-part-item"]')
+            .filter({ hasText: /ボトムブラケット/ })
         await bottomBracketRow.click()
-        await expect(bottomBracketRow).toHaveAttribute("aria-selected", "true")
+        await expect(bottomBracketRow).toHaveAttribute("aria-current", "true")
         await waitForCandidateRows(table)
 
-        // フレームのBB規格と合わない候補行
-        const incompatibleRows = table.locator('tbody tr[aria-disabled="true"]')
-        // 非互換行が表示されるまで待つ
-        await expect.poll(() => incompatibleRows.count()).toBeGreaterThan(0)
-        // 非互換行の件数
-        const incompatibleCount = await incompatibleRows.count()
-        // 非互換バッジと非互換行の件数が同じ
+        // フレームのBB規格と合わない候補カード
+        const incompatibleCards = table.locator(
+            '[data-slot="candidate-part-card"][data-disabled="true"]',
+        )
+        // 非互換カードが表示されるまで待つ
+        await expect.poll(() => incompatibleCards.count()).toBeGreaterThan(0)
+        // 非互換カードの件数
+        const incompatibleCount = await incompatibleCards.count()
+        // 非互換バッジと非互換カードの件数が同じ
         await expect(table.getByText("非互換", { exact: true }))
             .toHaveCount(incompatibleCount)
 
-        // 非互換行は、同じ行で選択不可とBB規格の理由を持つ
+        // 非互換カードは、同じカードで選択不可とBB規格の理由を持つ
         for (let index = 0; index < incompatibleCount; index++) {
-            // 非互換の候補行
-            const row = incompatibleRows.nth(index)
-            await expect(row).toHaveAttribute("aria-disabled", "true")
+            // 非互換の候補カード
+            const card = incompatibleCards.nth(index)
+            await expect(card).toHaveAttribute("data-disabled", "true")
+            await expect(card.locator("button[aria-pressed]")).toBeDisabled()
             await expect(
-                row.getByText("非互換", { exact: true }),
+                card.getByText("非互換", { exact: true }),
             ).toBeVisible()
-            await expect(row).toContainText(/BB規格（フレーム：/)
+            await expect(card).toContainText(/BB規格（フレーム：/)
         }
     })
 
-    // サイドバーから構成を切り替えると構成名と選択内容が変わることを保証
-    test("サイドバーから構成を選ぶ", async ({
+    // 構成選択バーから構成を切り替えると構成名と選択内容が変わることを保証
+    test("構成選択バーから構成を選ぶ", async ({
         page,
         configList,
         simulatorPage,
@@ -445,7 +419,7 @@ test.describe("シミュレーター画面", () => {
         await simulatorPage.goto()
         await expect(simulatorPage.activeConfigCard).toBeVisible()
 
-        // スマホ幅のときだけ開くボタンからサイドバーを表示
+        // 構成選択バーの表示を待つ
         await configList.openIfMobile()
 
         // 2件目の構成を選ぶ
@@ -460,16 +434,9 @@ test.describe("シミュレーター画面", () => {
         await expect(secondBuildButton).toHaveAttribute("aria-current", "true")
 
         // 保存されていたホイールが選択済み一覧へ復元される
-        // スマホ幅は構成選択シートが開いたままなので、閉じてから確認
-        if (test.info().project.name === "mobile") {
-            await configList.root
-                .getByRole("button", { name: "構成選択を開閉" })
-                .click()
-            await expect(configList.root).toHaveCount(0)
-        }
-        // 復元されたホイールの行
         const selectedWheelRow = simulatorPage.selectedPartsTable
-            .getByRole("row", { name: /ホイール/ })
+            .locator('[data-slot="selected-part-item"]')
+            .filter({ hasText: /ホイール/ })
         await selectedWheelRow.scrollIntoViewIfNeeded()
         await expect(selectedWheelRow).toBeVisible()
         await expect(selectedWheelRow).toContainText(SECOND_CONFIG_PART_NAME)

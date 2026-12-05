@@ -85,7 +85,7 @@ async function openConfigSidebar(
 
 // 上部の選択中構成カード
 function activeConfigCard(page: Page): Locator {
-    return page.locator('[data-slot="card"]').filter({
+    return page.locator('[data-slot="frame-panel"]').filter({
         has: page.getByText("選択中の構成", { exact: true }),
     })
 }
@@ -111,7 +111,7 @@ test.describe("構成のエラー表示", () => {
 
         // フレーム候補の先頭選択による自動保存の発生
         const firstCandidate = simulatorPage.candidatePartsTable
-            .locator("tbody tr[aria-selected]")
+            .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
             .first()
         await expect(firstCandidate).toBeVisible()
         await firstCandidate.focus()
