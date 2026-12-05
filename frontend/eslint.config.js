@@ -64,10 +64,11 @@ export default defineConfig([
     },
   },
 
-  // shadcn生成ファイル用の例外設定
+  // shadcn・ReUI生成ファイル用の例外設定
   {
     files: [
       "src/components/ui/**/*.{ts,tsx}", // shadcnのUIファイル
+      "src/components/reui/**/*.{ts,tsx}", // ReUIのUIファイル
     ],
     rules: {
       "react-refresh/only-export-components": "off", // 定数との同時exportを許可

@@ -63,13 +63,13 @@ async function expectNoSeriousViolations(
     ).toEqual([])
 }
 
-// 候補パーツ表にデータ行（2セル以上）が表示されるまで待つ
+// 候補パーツ一覧に候補カードが表示されるまで待つ
 async function waitForCandidateDataRows(page: Page): Promise<void> {
-    // 読み込み中・空状態の行は1セルなので、複数セルの行を待つ
+    // 読み込み中・空状態ではなく、候補カードが1件以上出るまで待つ
     await expect.poll(
-        () => page.getByRole("table", { name: "候補パーツ一覧" })
-            .locator("tbody tr").first().locator("td").count(),
-    ).toBeGreaterThan(1)
+        () => page.getByRole("region", { name: "候補パーツ一覧" })
+            .locator('[data-slot="candidate-part-card"]').count(),
+    ).toBeGreaterThan(0)
 }
 
 // ブラウザ構成をアカウントへ引き継ぐダイアログ
@@ -166,9 +166,9 @@ for (const a11yPage of a11yPages) {
         } else {
             // トップはシミュレーターの一覧の表示後に検査
             await expect(
-                page.getByRole("table", { name: "選択済みパーツ一覧" }),
+                page.getByRole("region", { name: "選択済みパーツ一覧" }),
             ).toBeVisible()
-            // 読み込み中の行ではなく、候補のデータ行が出るまで待つ
+            // 読み込み中ではなく、候補カードが出るまで待つ
             await waitForCandidateDataRows(page)
         }
 
@@ -186,9 +186,9 @@ test("ヘッダーメニュー展開後も重大な違反が無い", async ({
     await page.goto("/")
     // シミュレーターの一覧が表示されるまで待つ
     await expect(
-        page.getByRole("table", { name: "選択済みパーツ一覧" }),
+        page.getByRole("region", { name: "選択済みパーツ一覧" }),
     ).toBeVisible()
-    // 読み込み中の行ではなく、候補のデータ行が出るまで待つ
+    // 読み込み中ではなく、候補カードが出るまで待つ
     await waitForCandidateDataRows(page)
 
     // ヘッダーの三本線メニューを開く

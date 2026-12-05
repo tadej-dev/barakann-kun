@@ -30,23 +30,22 @@ test.describe("ヘッダー", () => {
     })
 })
 
-// スマホ幅のサイドバーと構成カードの操作を確認
-test.describe("構成サイドバー", () => {
-    // サイドバーを開き、構成カードの選択と操作メニューを確認
-    test("構成サイドバーと構成カードを操作できる", async ({
+// 構成選択バーと構成カードの操作を確認
+test.describe("構成選択バー", () => {
+    // 構成選択バーで、構成カードの選択と操作メニューを確認
+    test("構成選択バーと構成カードを操作できる", async ({
         page,
         configList,
     }) => {
         // トップページを開く
         await page.goto("/")
-        // Page Objectの表示判定が初回描画を待てないため、一覧の描画を待つ
+        // 選択済みパーツ一覧の初回描画を待つ
         await expect(
-            page.getByRole("table", { name: "選択済みパーツ一覧" }),
+            page.getByRole("region", { name: "選択済みパーツ一覧" }),
         ).toBeVisible()
-        // スマホ幅のときだけサイドバーを開く
         await configList.openIfMobile()
 
-        // サイドバーと構成数が表示されることを確認
+        // 構成選択バーと構成数が表示されることを確認
         await expect(configList.root).toBeVisible()
         await expect(configList.countBadge).toBeVisible()
 
@@ -72,8 +71,8 @@ test.describe("構成サイドバー", () => {
         ).toBeVisible()
     })
 
-    // スマホ幅でサイドバーがSheetとして開閉することを確認
-    test("スマホ幅ではサイドバーをSheetとして開ける", async ({
+    // スマホ幅でも構成選択バーが常時表示され、直接操作できることを確認
+    test("スマホ幅でも構成選択バーを直接操作できる", async ({
         page,
         configList,
     }, testInfo) => {
@@ -82,33 +81,20 @@ test.describe("構成サイドバー", () => {
 
         // トップページを開く
         await page.goto("/")
-        // 閉じている間はサイドバーが描画されないことを確認
-        await expect(configList.root).toHaveCount(0)
-        // Page Objectの表示判定が初回描画を待てないため、一覧の描画を待つ
+        // 選択済みパーツ一覧の初回描画を待つ
         await expect(
-            page.getByRole("table", { name: "選択済みパーツ一覧" }),
+            page.getByRole("region", { name: "選択済みパーツ一覧" }),
         ).toBeVisible()
 
-        // 構成選択ボタンからSheetを開く
-        await configList.openIfMobile()
-
-        // Sheetがダイアログとして表示されることを確認
-        await expect(page.getByRole("dialog", { name: "Sidebar" })).toBeVisible()
-        await expect(configList.root).toHaveAttribute("data-mobile", "true")
-        // Sheet内の構成カードが表示されることを確認
+        // 構成選択バーと構成カードがそのまま表示されることを確認
+        await expect(configList.root).toBeVisible()
         await expect(
             configList.root.getByRole("button", {
                 name: "構成1を選択",
                 exact: true,
             }),
         ).toBeVisible()
-
-        // Sheetの開閉ボタンで閉じる
-        await configList.root
-            .getByRole("button", { name: "構成選択を開閉" })
-            .click()
-        // 閉じた後にサイドバーが残らないことを確認
-        await expect(configList.root).toHaveCount(0)
+        await expect(configList.addButton).toBeVisible()
     })
 })
 
@@ -119,11 +105,11 @@ test.describe("ダイアログの表示", () => {
         page,
         configList,
     }) => {
-        // トップページを開き、スマホ幅ではサイドバーを開く
+        // トップページを開く
         await page.goto("/")
-        // Page Objectの表示判定が初回描画を待てないため、一覧の描画を待つ
+        // 選択済みパーツ一覧の初回描画を待つ
         await expect(
-            page.getByRole("table", { name: "選択済みパーツ一覧" }),
+            page.getByRole("region", { name: "選択済みパーツ一覧" }),
         ).toBeVisible()
         await configList.openIfMobile()
 
@@ -172,11 +158,11 @@ test.describe("ダイアログの表示", () => {
         // スマホ幅のプロジェクトだけ確認
         test.skip(testInfo.project.name !== "mobile", "スマホ幅のプロジェクトのみ")
 
-        // トップページを開き、サイドバーを開く
+        // トップページを開く
         await page.goto("/")
-        // Page Objectの表示判定が初回描画を待てないため、一覧の描画を待つ
+        // 選択済みパーツ一覧の初回描画を待つ
         await expect(
-            page.getByRole("table", { name: "選択済みパーツ一覧" }),
+            page.getByRole("region", { name: "選択済みパーツ一覧" }),
         ).toBeVisible()
         await configList.openIfMobile()
 

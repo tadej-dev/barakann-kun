@@ -307,36 +307,19 @@ export function findServerBuild(
     return build
 }
 
-// 構成一覧のサイドバーを表示し、構成数の読み込み完了まで待つ
+// 構成一覧を表示し、構成数の読み込み完了まで待つ
 export async function openConfigSidebar(
     configList: ConfigList,
 ): Promise<void> {
-    // スマホ幅で閉じているときだけ開く
-    if (!(await configList.root.isVisible())) {
-        await configList.openTrigger.click()
-    }
-
     await expect(configList.root).toBeVisible()
     await expect(configList.countBadge).toHaveText(/^\d+ \/ \d+$/)
 }
 
-// スマホ幅の構成一覧シートを閉じ、シミュレーターを操作できる状態へ戻す
+// 構成一覧バーは常時表示のため表示された状態を保つ
 export async function closeConfigSidebar(
     configList: ConfigList,
 ): Promise<void> {
-    // デスクトップ幅では常時表示のため閉じない
-    if ((configList.page.viewportSize()?.width ?? 0) >= 768) {
-        return
-    }
-
-    // 既に閉じている場合は操作しない
-    if (!(await configList.root.isVisible())) {
-        return
-    }
-
-    // シート内のフォーカスごとEscapeで閉じる
-    await configList.page.keyboard.press("Escape")
-    await expect(configList.root).toBeHidden()
+    await expect(configList.root).toBeVisible()
 }
 
 // 構成一覧に表示されている構成名をDOM順で返す
@@ -543,14 +526,14 @@ export async function selectFrameCandidate(
     simulatorPage: SimulatorPage,
     index: number,
 ): Promise<void> {
-    // 候補行のうち選択可能な行
-    const candidate = simulatorPage.candidatePartsTable
-        .locator("tbody tr[aria-selected]")
+    // 候補カード内の選択ボタン
+    const candidateButton = simulatorPage.candidatePartsTable
+        .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
         .nth(index)
-    await expect(candidate).toBeVisible()
-    await candidate.focus()
+    await expect(candidateButton).toBeVisible()
+    await candidateButton.focus()
     await page.keyboard.press("Enter")
-    await expect(candidate).toHaveAttribute("aria-selected", "true")
+    await expect(candidateButton).toHaveAttribute("aria-pressed", "true")
 }
 
 // 自動保存の構成更新応答を待つ
@@ -640,11 +623,11 @@ export async function dragConfigBelow(
     const startY = handleBox.y + handleBox.height / 2
     await page.mouse.move(startX, startY)
     await page.mouse.down()
-    await page.mouse.move(startX, startY + 12, { steps: 4 })
-    // 対象構成の行中央への縦移動とドロップ
+    await page.mouse.move(startX + 12, startY, { steps: 4 })
+    // 対象構成のカード中央への横移動とドロップ
     await page.mouse.move(
-        startX,
-        targetBox.y + targetBox.height / 2,
+        targetBox.x + targetBox.width / 2,
+        startY,
         { steps: 10 },
     )
     await page.mouse.up()

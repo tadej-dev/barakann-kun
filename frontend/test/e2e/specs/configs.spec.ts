@@ -139,7 +139,7 @@ async function openConfigSidebar(
 
 // 上部の選択中構成カード
 function activeConfigCard(page: Page): Locator {
-    return page.locator('[data-slot="card"]').filter({
+    return page.locator('[data-slot="frame-panel"]').filter({
         has: page.getByText("選択中の構成", { exact: true }),
     })
 }
@@ -282,11 +282,11 @@ test.describe("構成の管理", () => {
         const startY = handleBox.y + handleBox.height / 2
         await page.mouse.move(startX, startY)
         await page.mouse.down()
-        await page.mouse.move(startX, startY + 12, { steps: 4 })
-        // 構成Bの行中央への縦移動とドロップ
+        await page.mouse.move(startX + 12, startY, { steps: 4 })
+        // 構成Bのカード中央への横移動とドロップ
         await page.mouse.move(
-            startX,
-            targetBox.y + targetBox.height / 2,
+            targetBox.x + targetBox.width / 2,
+            startY,
             { steps: 10 },
         )
         await page.mouse.up()
@@ -328,12 +328,12 @@ test.describe("構成の管理", () => {
 
         // フレーム候補の先頭のキーボード選択
         const firstCandidate = simulatorPage.candidatePartsTable
-            .locator("tbody tr[aria-selected]")
+            .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
             .first()
         await expect(firstCandidate).toBeVisible()
         await firstCandidate.focus()
         await page.keyboard.press("Enter")
-        await expect(firstCandidate).toHaveAttribute("aria-selected", "true")
+        await expect(firstCandidate).toHaveAttribute("aria-pressed", "true")
 
         // 自動保存の待ち時間後の構成一覧へのパーツ反映
         await expect
@@ -410,8 +410,8 @@ test.describe("構成の管理", () => {
         ])
     })
 
-    // スマホ幅では閉じたサイドバーを開いて操作できることを保証
-    test("画面幅に応じてサイドバーを開いて操作できる", async ({
+    // どの画面幅でも構成選択バーが表示されて操作できることを保証
+    test("どの画面幅でも構成選択バーを操作できる", async ({
         page,
         configList,
         simulatorPage,
@@ -423,26 +423,13 @@ test.describe("構成の管理", () => {
             page.getByText("選択中の構成", { exact: true }),
         ).toBeVisible()
 
-        // 画面幅がスマホ相当か
-        const isMobile = await page.evaluate(() =>
-            window.matchMedia("(max-width: 767px)").matches)
+        // 構成選択バーが表示されていることを確認
+        await expect(configList.root).toBeVisible()
 
-        // スマホ幅でのサイドバー開放後の操作
-        if (isMobile) {
-            await expect(configList.openTrigger).toBeVisible()
-            await expect(configList.root).toBeHidden()
-            await configList.openTrigger.click()
-            await expect(configList.root).toBeVisible()
-        } else {
-            // デスクトップ幅でのサイドバー常時表示
-            await expect(configList.openTrigger).toBeHidden()
-            await expect(configList.root).toBeVisible()
-        }
-
-        // 開いた一覧からの構成追加
-        await createConfig(page, configList, "サイドバー確認")
+        // 構成一覧からの構成追加
+        await createConfig(page, configList, "構成選択バー確認")
         await expect(
-            configList.savedBuildButton("サイドバー確認"),
+            configList.savedBuildButton("構成選択バー確認"),
         ).toBeVisible()
     })
 })
