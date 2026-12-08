@@ -1177,7 +1177,7 @@ describe("マスターデータ監査(SQL結合)", () => {
         const brandNotices = result.notices.filter((notice) =>
             notice.startsWith("[パーツの無いブランド]"))
         expect(brandNotices).toHaveLength(1)
-        expect(brandNotices[0]).toContain("14件")
+        expect(brandNotices[0]).toContain("15件")
         // パーツの無いカテゴリーと未使用の規格キーは無い
         expect(result.notices.filter((notice) =>
             notice.startsWith("[パーツの無いカテゴリー]"))).toEqual([])

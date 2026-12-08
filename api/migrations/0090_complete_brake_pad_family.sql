@@ -1,0 +1,89 @@
+-- ブレーキパッド・キャリパーのパッド形状(pad_family)を補完する
+-- 目的:
+--   パッド形状が未登録のブレーキパッド9件とキャリパー2件のうち、
+--   公式情報で確認できた値を登録する。
+--   パッド形状が片側だけ未登録だと、キャリパー×パッドの組み合わせが
+--   「未確認」になり、
+--   適合するパッドを候補に出せない(shared/part-compatibility-core.ts)。
+-- 方針:
+--   - メーカー公式(製品ページ・技術資料・互換表)を優先する(AGENTS.md)
+--   - 既存の語彙(shimano_road_flat_mount / shimano_k_type / sram_road_axs)だけを使う
+--   - 既存値を壊さないよう INSERT OR IGNORE にする
+--   - 製品名から形状を特定できないものは推測で埋めず、
+--     末尾に残件として記録する
+-- 出典(2026-12-07 確認):
+--   公式:
+--     Shimano ブレーキパッドラインナップ(C-192)
+--       https://productinfo.shimano.com/en/compatibility/C-192
+--       "Brake pad line-up" の表で次の対応を確認
+--       ・BP-L03A-RF(Lタイプ): BR-R9270/R9170/R8170/R8070/R7170/R7070/RX820/RX400 で
+--         Standard、BR-4770/BR-RS405 で Option
+--       ・BP-K03S-RX(Kタイプ): BR-R8170/R7170/BR-4770/RX820/RX810/RX400/BR-RS305 で
+--         Standard
+--       ・BP-K05Ti-RX(Kタイプ): BR-R9270/R9170 で Standard
+--       ・BP-K04Ti-MX(Kタイプ): BR-M9200/M9100/M9110 で Standard、BR-R9270/R9170 で
+--         Option
+--         (SwissStopの適合表にはK04Ti-RXも同じ交換形状として掲載)
+--       ・BR-4770: K03S/K05S/K04S が Standard、L03A/L05A が Option
+--       ・BR-RX400: K03S/K05S/L03A/L05A が Standard、K04S/L04C が Option
+--     SwissStop Disc 34 RS
+--       https://swissstop.ch/brakepads/discbrakes/disc34/disc-rs/
+--       対応パッド形状: K03S, K02S, L03A, L02A, L04C, K04S-MX, K04Ti-RX, K05S-RX,
+--         K05Ti-RX, L05A-RF
+--       対応キャリパー: Dura Ace BR-R9270/BR-R9170, Ultegra BR-R8170/BR-R8070,
+--         105 BR-R7170/BR-R7070, Tiagra BR-4770, GRX BR-RX820/BR-RX810/BR-RX400,
+--         BR-RS805/BR-RS505/BR-RS405/BR-RS305
+--       KタイプとLタイプが同じ交換形状であることを確認
+--       (語彙の統合は別issue)
+--     SwissStop Disc 35 RS
+--       https://swissstop.ch/brakepads/discbrakes/disc35/disc-rs/
+--       対応: Level Stealth 2-Piston / Level Ultimate, TLM B1 (2020+), TL, T, Level Base
+--     SRAM / AVID Disc Brake Pad Identification(GEN.0000000006519 Rev J, (C)2025)
+--       https://www.sram.com/globalassets/document-hierarchy/compatibility-map/
+--         sram-avid-disc-brake-pad-identification-guide.pdf
+--       "SMALL 2 Piece Caliper" の行に Level Stealth 2-Piston, Level T, TL, TLM, ULT,
+--       Level Base, S-300, RED, Force, Rival, Apex, S-900 Aero を掲載
+--       Aftermarket Replacement Pad の QUIET/ORGANIC 00.5318.024.001 が該当
+--       "SMALL ASYMMETRIC Monoblock Caliper" の行は "OE Option Only" のため、
+--       市販の交換パッドは2ピース形状であることを確認
+-- 補足(Kタイプを登録しない理由):
+--   公式互換表(C-192)ではKタイプのパッドがキャリパーごとに対応が異なる
+--   K03SはBR-R8170/RX400/BR-4770などに対応し、BR-R9270/R9170は非対応
+--   K05Ti/K04TiはBR-R9270/R9170に対応し、BR-R8170/RX400は非対応
+--   本DBは1パッドに1つの形状しか登録できないため、
+--   どちらの形状に寄せても誤った適合・非互換が出る
+--   そのためK03S・K05Ti・K04Tiは未登録のままにする
+-- 登録しなかったもの:
+--   222 SwissStop Disc RS Brake Pads
+--     製品名に形状番号(Disc 34など)がない。
+--     Disc RSは15/26/27/28/29/30/31/32/34/35/36の複数形状で販売されるため、
+--     1つのpad_familyに決められない
+--   223 Jagwire Sport Semi-Metallic
+--   232 Jagwire Pro Extreme Sintered
+--   233 Jagwire Pro Semi-Metallic
+--     Jagwireの各ラインは形状別に多数の品番がある
+--     (例: Sport Semi-MetallicのDCA001〜DCA103)。
+--     製品名に品番・形状番号がないため、1つのpad_familyに決められない
+PRAGMA foreign_keys = ON;
+
+-- キャリパーのパッド形状は登録しない
+--   BR-4770(208)とBR-RX400(210)はLタイプとKタイプの両方を受けるが、
+--   1つの形状しか登録できないため、どちらかに寄せると誤判定になる
+--   なおBR-RX400はグラベル削除(0092)の対象のため最終データに残らない
+-- パッドのLタイプも登録しない(後述の補足を参照)
+
+-- ブレーキパッドのパッド形状
+-- (未登録9件のうち、誤判定なく登録できるのは1件)
+-- 224 L03A-RFは登録しない
+--   L03AはBR-RS305ではOptionだが、BR-RS305がKタイプ単一のため
+--   Lタイプを登録するとBR-RS305との組み合わせが非互換になる
+-- 225 K03S・226 K05Ti-RX・227 K04Tiは登録しない
+--   Kタイプ内でもキャリパーごとに対応が異なる(C-192)
+--   K03SはR8170/R7170/4770/RX820/RX400/RS305に適合し、R9270/R9170は非対応
+--   K05Ti/K04TiはR9270/R9170に適合し、R8170/R7170/4770/RX820/RX400は非対応
+--   1パッド1形状の語彙では区別できず、誤った適合・非互換を出すため未登録のままにする
+-- 229: Level Ultimate Organic(SRAMロードAXSの2ピース形状)
+-- 登録するのは形状を特定できたSRAM Levelのみ
+INSERT OR IGNORE INTO part_specifications (part_id, spec_key, spec_value, created_at, updated_at)
+VALUES
+    (229, 'pad_family', 'sram_road_axs', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);

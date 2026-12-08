@@ -457,6 +457,26 @@ describe("evaluatePartCompatibility", () => {
         expect(issues).toEqual([])
     })
 
+
+    // 選択済み構成でも推奨外は問題として返さない
+    it("選択済み構成でフックレスの推奨範囲外は問題として返さない", () => {
+        // 推奨範囲外になるフックレスのホイールとタイヤ
+        const issues = evaluateSelectedPartsCompatibility({
+            wheel: createPart(1, "Wheel", "wheel", {
+                rim_tire_interface: "hookless",
+                rim_inner_width_mm: "25",
+            }),
+            "tire:front": createPart(2, "Tire", "tire", {
+                min_rim_inner_width_mm: "13",
+                max_rim_inner_width_mm: "21",
+                tire_bead: "tubeless",
+            }),
+        })
+
+        // 推奨外は構成の診断に含めない
+        expect(issues).toEqual([])
+    })
+
     // 枚数が食い違うクランクとフロントディレイラーは同時に選べない
     it("1xクランクと2xフロントディレイラーは非互換にする", () => {
         // 1xクランクと2xフロントディレイラー
@@ -1782,8 +1802,8 @@ describe("追加した規格の判定", () => {
         expect(result?.reasons.join("、")).toContain("チェーンラインが適合します")
     })
 
-    // チェーンラインの差が許容範囲を超える場合は調整確認にする
-    it("チェーンラインが大きく離れている場合は未確認にする", () => {
+    // チェーンラインの差が許容範囲を超える場合は非互換にする
+    it("チェーンラインが大きく離れている場合は非互換にする", () => {
         // チェーンライン43.5mmのクランクと47.5mmのフロントディレイラー
         const crankset = createPart(1, "Crankset", "crankset", {chainline_mm: "43.5"})
         const frontDerailleur = createPart(2, "FD", "front_derailleur", {
@@ -1796,13 +1816,14 @@ describe("追加した規格の判定", () => {
             {crankset},
         )
 
-        expect(result?.status).toBe("unknown")
-        expect(result?.reasons.join("、")).toContain("チェーンラインが離れています")
-        expect(result?.selectionBlocked).toBe(false)
+        expect(result?.status).toBe("incompatible")
+        expect(result?.reasons.join("、")).toContain("チェーンラインが合いません")
+        // フレーム以外との不一致は解除対象として扱う
+        expect(result?.conflictingSlotKeys).toContain("crankset")
     })
 
-    // 1mm以内の差は調整で吸収できるため適合
-    it("チェーンラインの差が1mm以内なら適合にする", () => {
+    // 許容差の内側の差は調整で吸収できるため適合
+    it("チェーンラインの差が0.5mmなら適合にする", () => {
         // チェーンライン44mmのクランクと44.5mmのフロントディレイラー
         const crankset = createPart(1, "Crankset", "crankset", {chainline_mm: "44"})
         const frontDerailleur = createPart(2, "FD", "front_derailleur", {
@@ -1817,6 +1838,30 @@ describe("追加した規格の判定", () => {
 
         expect(result?.status).toBe("compatible")
         expect(result?.reasons.join("、")).toContain("差0.5mm")
+    })
+
+    // 許容差ちょうどの2mmは適合、超える2.5mmは非互換
+    it("チェーンラインの差が2mmちょうどなら適合、2.5mmなら非互換にする", () => {
+        // チェーンライン44.5mmのクランク
+        const crankset = createPart(1, "Crankset", "crankset", {chainline_mm: "44.5"})
+        // 差2mmのフロントディレイラー
+        const boundary = createPart(2, "FD", "front_derailleur", {chainline_mm: "46.5"})
+        // 差2.5mmのフロントディレイラー
+        const over = createPart(3, "FD", "front_derailleur", {chainline_mm: "47"})
+
+        const boundaryResult = evaluatePartCompatibility(
+            boundary,
+            createPartSlot("front_derailleur"),
+            {crankset},
+        )
+        const overResult = evaluatePartCompatibility(
+            over,
+            createPartSlot("front_derailleur"),
+            {crankset},
+        )
+
+        expect(boundaryResult?.status).toBe("compatible")
+        expect(overResult?.status).toBe("incompatible")
     })
 
     // 表記ゆれ（45と45.0）でも同じ値として扱う
@@ -2710,11 +2755,12 @@ describe("アクスル・BBシェル幅・タイヤ・サドル・ペダル・�
         },
     )
 
-    // 対応範囲の外側は推奨外として注意（非互換にしない）
+    // 対応範囲の外側は推奨外として注意表示する
     it.each([
         // 下限未満と上限超過のリム内幅
-        ["18", "unknown"],
-        ["26", "unknown"],
+        ["18", "advisory"],
+        ["26", "advisory"],
+        ["40", "advisory"],
     ])(
         "リム内幅が%smmなら%sにする",
         (rimInnerWidth, expectedStatus) => {
@@ -2734,10 +2780,198 @@ describe("アクスル・BBシェル幅・タイヤ・サドル・ペダル・�
             )
 
             expect(result?.status).toBe(expectedStatus)
+            // 範囲外であることを示す理由と、選択を止めないことを確認する
             expect(result?.reasons.join("、")).toContain("推奨範囲外")
             expect(result?.selectionBlocked).toBe(false)
         },
     )
+
+    // 許容差0.5mmの内側は適合、超えると未確認
+    it.each([
+        // 上限+0.5mmちょうどと、それを超える値
+        ["25.5", "compatible"],
+        ["25.6", "advisory"],
+    ])(
+        "リム内幅が%smmなら%sにする",
+        (rimInnerWidth, expectedStatus) => {
+            // 19〜25mm対応タイヤと許容差の境界となるホイール
+            const wheel = createPart(1, "Wheel", "wheel", {
+                rim_inner_width_mm: rimInnerWidth,
+            })
+            const tire = createPart(2, "Tire", "tire", {
+                min_rim_inner_width_mm: "19",
+                max_rim_inner_width_mm: "25",
+            })
+
+            const result = evaluatePartCompatibility(
+                wheel,
+                createPartSlot("wheel"),
+                {"tire:front": tire},
+            )
+
+            expect(result?.status).toBe(expectedStatus)
+            // 許容差の内側なら理由に許容差を示す
+            expect(result?.reasons.join("、")).toContain(
+                rimInnerWidth === "25.5" ? "許容差0.5mm以内" : "推奨範囲外",
+            )
+        },
+    )
+
+    // 許容差は下限側にも適用する
+    it.each([
+        // 下限-0.5mmちょうどと、それを超える値
+        ["18.5", "compatible"],
+        ["18.4", "advisory"],
+    ])(
+        "リム内幅が%smmなら%sにする",
+        (rimInnerWidth, expectedStatus) => {
+            // 19〜25mm対応タイヤと下限側の境界となるホイール
+            const wheel = createPart(1, "Wheel", "wheel", {
+                rim_inner_width_mm: rimInnerWidth,
+            })
+            const tire = createPart(2, "Tire", "tire", {
+                min_rim_inner_width_mm: "19",
+                max_rim_inner_width_mm: "25",
+            })
+
+            const result = evaluatePartCompatibility(
+                wheel,
+                createPartSlot("wheel"),
+                {"tire:front": tire},
+            )
+
+            expect(result?.status).toBe(expectedStatus)
+        },
+    )
+
+    // フックレスリムには許容差を適用せず推奨外にする
+    it("フックレスリムは許容差を適用せず推奨外にする", () => {
+        // リム内幅25.5mmのフックレスホイールと19〜25mm対応タイヤ
+        const wheel = createPart(1, "Wheel", "wheel", {
+            rim_inner_width_mm: "25.5",
+            rim_tire_interface: "hookless",
+        })
+        const tire = createPart(2, "Tire", "tire", {
+            min_rim_inner_width_mm: "19",
+            max_rim_inner_width_mm: "25",
+            tire_bead: "tubeless",
+        })
+
+        const result = evaluatePartCompatibility(
+            wheel,
+            createPartSlot("wheel"),
+            {"tire:front": tire},
+        )
+
+        expect(result?.status).toBe("advisory")
+        expect(result?.selectionBlocked).toBe(false)
+    })
+
+    // ベアリングキットはフレーム規格を持たないため判定しない
+    it("ベアリングキットとフレームはBB規格を判定しない", () => {
+        // BB規格を持つフレーム
+        const frame = createPart(1, "Frame", "frame", {bb_standard: "bsa"})
+        // BB規格を持たないベアリングキット
+        const kit = createPart(2, "Bearing Kit", "bottom_bracket", {
+            bb_type: "bearing_kit",
+            crank_spindle: "campagnolo_ultra_torque",
+        })
+
+        const result = evaluatePartCompatibility(
+            kit,
+            createPartSlot("bottom_bracket"),
+            {frame},
+        )
+
+        // BB規格の比較結果は無く、他の規格の判定だけが残る
+        expect(result?.reasons.join("、") ?? "").not.toContain("BB規格")
+    })
+
+    // パッド形状が異なるキャリパーとパッドは非互換
+    it("L04系のキャリパーとL03系のパッドは非互換にする", () => {
+        // L04系のキャリパーとL03系のパッド
+        const caliper = createPart(1, "Caliper", "brake_caliper", {
+            pad_family: "shimano_flat_mount_l04",
+        })
+        const pad = createPart(2, "Pad", "brake_pad", {
+            pad_family: "shimano_flat_mount_l03",
+        })
+
+        const result = evaluatePartCompatibility(
+            pad,
+            createPartSlot("brake_pad"),
+            {"brake_caliper:front": caliper},
+        )
+
+        expect(result?.status).toBe("incompatible")
+    })
+
+    // パッド形状が同じキャリパーとパッドは適合
+    it("L03系同士のキャリパーとパッドは適合する", () => {
+        // L03系のキャリパーとパッド
+        const caliper = createPart(1, "Caliper", "brake_caliper", {
+            pad_family: "shimano_flat_mount_l03",
+        })
+        const pad = createPart(2, "Pad", "brake_pad", {
+            pad_family: "shimano_flat_mount_l03",
+        })
+
+        const result = evaluatePartCompatibility(
+            pad,
+            createPartSlot("brake_pad"),
+            {"brake_caliper:front": caliper},
+        )
+
+        expect(result?.status).toBe("compatible")
+    })
+
+
+    // 未確認と推奨外が同時にある場合は未確認を優先する
+    it("未確認と推奨外が同時にある場合は未確認にする", () => {
+        // ホイール径が一致し、リム内幅が推奨範囲外になるタイヤ
+        const wheel = createPart(1, "Wheel", "wheel", {
+            wheel_diameter: "700C",
+            rim_inner_width_mm: "25",
+        })
+        const tire = createPart(2, "Tire", "tire", {
+            min_rim_inner_width_mm: "13",
+            max_rim_inner_width_mm: "21",
+            tire_bead: "tubeless",
+        })
+
+        const result = evaluatePartCompatibility(
+            wheel,
+            createPartSlot("wheel"),
+            {"tire:front": tire},
+        )
+
+        // タイヤのホイール径が未登録のため未確認を優先する
+        expect(result?.status).toBe("unknown")
+    })
+
+
+    // 標準コックピットを受け付けるオープン規格のフレームは、規格未登録の一体型ハンドルを未確認にしない
+    it("オープン規格のフレームと規格未登録の一体型ハンドルは未確認にしない", () => {
+        // 丸型コラムのオープン規格(fsa_acr)のフレーム
+        const frame = createPart(1, "Frame", "frame", {
+            cockpit_interface: "fsa_acr",
+            cockpit_connection: "either",
+            steerer_standard: "tapered_1_1_8_1_5",
+        })
+        // ステムを占有する一体型ハンドル(接続規格は未登録)
+        const handlebar = createPart(2, "Handlebar", "handlebar", {
+            steerer_clamp_mm: "28.6",
+        }, ["stem"])
+
+        const result = evaluatePartCompatibility(
+            handlebar,
+            createPartSlot("handlebar"),
+            {frame},
+        )
+
+        // コックピット規格ではなくコラム径の判定だけを行い、未確認にしない
+        expect(result?.status).not.toBe("unknown")
+    })
 
     // リム内幅が未登録なら判定しない
     it("リム内幅が片側だけ未登録なら判定しない", () => {

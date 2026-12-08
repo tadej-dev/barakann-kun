@@ -260,6 +260,8 @@ const SPECIFICATION_VALUE_LABELS: Record<string, string> = {
     rotor_30: "Rotor 30mm",
     shimano_hg: "HG（Shimano／SRAM共通）",
     shimano_linkglide: "Shimano LinkGlide",
+    shimano_flat_mount_l03: "ShimanoフラットマウントL03系",
+    shimano_flat_mount_l04: "ShimanoフラットマウントL04系",
     shimano_k_type: "Shimano Kタイプ",
     shimano_micro_spline: "Shimano マイクロスプライン",
     shimano_road_flat_mount: "Shimano ロード用フラットマウント形状",
@@ -531,6 +533,7 @@ export function evaluatePartCompatibility(
     let hasRelevantSelection = false // 比較対象の規格を持つ相手がいたか
     let hasUnknown = false // 未確認の判定が含まれるか
     let hasCompatible = false // 互換の判定が含まれるか
+    let hasAdvisory = false // 推奨外の判定が含まれるか
     let selectionBlocked = false // フレームとの不一致で選択を止めるか
     const allowedPosition = candidate.specifications?.allowed_position // 候補の対応位置（前輪・後輪専用）
 
@@ -600,6 +603,9 @@ export function evaluatePartCompatibility(
         // 未確認の相手がいれば未確認として扱う
         } else if (result.status === "unknown") {
             hasUnknown = true
+        // 推奨外の相手がいれば推奨外として扱う
+        } else if (result.status === "advisory") {
+            hasAdvisory = true
         } else {
             hasCompatible = true
         }
@@ -624,7 +630,13 @@ export function evaluatePartCompatibility(
     }
 
     return {
-        status: hasUnknown ? "unknown" : hasCompatible ? "compatible" : "unknown",
+        status: hasUnknown
+            ? "unknown"
+            : hasAdvisory
+                ? "advisory"
+                : hasCompatible
+                    ? "compatible"
+                    : "unknown",
         reasons,
         counterparts,
         conflictingSlotKeys: [],

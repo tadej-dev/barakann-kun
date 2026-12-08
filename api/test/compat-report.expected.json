@@ -1,0 +1,24 @@
+{
+    "total": 77,
+    "compatible": 17350,
+    "incompatible": 9465,
+    "missing": 77,
+    "advisory": 233,
+    "byPair": [
+        {
+            "pair": "brake_caliper×brake_pad",
+            "missing": 51,
+            "advisory": 0
+        },
+        {
+            "pair": "wheel×tire",
+            "missing": 0,
+            "advisory": 233
+        },
+        {
+            "pair": "groupset×brake_pad",
+            "missing": 26,
+            "advisory": 0
+        }
+    ]
+}

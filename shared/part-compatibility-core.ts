@@ -1,9 +1,10 @@
 // 候補選択（画面）と保存APIで共通に使う規格判定
 // Part（画面）とCompatibilityPart（API）の両方に合う最小入力で動く
 
-// 規格が適合するかの判定（互換 | 未確認 | 非互換）
+// 規格が適合するかの判定（互換 | 推奨外 | 未確認 | 非互換）
 export type CompatibilityStatus =
     | "compatible"
+    | "advisory"
     | "unknown"
     | "incompatible"
 
@@ -38,6 +39,7 @@ type EqualityRule = {
     protectedCategory?: string // 維持するカテゴリーのキー
     protectedCategoryLabel?: string // 維持するカテゴリーの表示名
     toleranceMm?: number // 数値規格で許容する差（mm）
+    beyondToleranceStatus?: "unknown" | "incompatible" // 許容差を超えたときの判定（未確認 | 非互換）
     numeric?: boolean // 数値として比較し、表記ゆれを吸収する
     missingBehavior?: "unknown" | "ignore" // 片側未登録時の扱い（未確認 | 判定しない）
     acceptance?: AcceptanceRule // 片方向の受入（ハブ側→カセット側）
@@ -104,6 +106,10 @@ type RangeRule = {
     actualLabel: string // 実値側の表示名（規格）
     label: string // 表示名（対応範囲の規格）
     unit: string // 理由に添える値の単位（径はmm）
+    toleranceMm?: number // 範囲の外側で許容する差（mm）
+    outsideRangeStatus?: "unknown" | "compatible" | "advisory" // 許容差を超えて範囲外のときの判定（未確認 | 適合 | 推奨外）
+    toleranceExcludedKey?: string // 許容差を適用しない条件の規格キー
+    toleranceExcludedValues?: readonly string[] // 許容差を適用しない規格値
     missingBehavior?: "unknown" | "ignore" // 片側未登録時の扱い（未確認 | 判定しない）
 }
 
@@ -293,8 +299,11 @@ export const EQUALITY_RULES: EqualityRule[] = [
         categories: ["crankset", "front_derailleur"],
         specificationKey: "chainline_mm",
         label: "チェーンライン",
-        // 実装上の差は調整で吸収できるため、1mmまでを適合として扱う
-        toleranceMm: 1.0,
+        // フロントディレイラーの取付調整で吸収できる範囲を2mmまでとみなす
+        // メーカーが調整代を公表していないため、実装上の目安として設定する
+        toleranceMm: 2.0,
+        // 2mmを超える差は取付調整では吸収できないため非互換にする
+        beyondToleranceStatus: "incompatible",
     },
     // レバーとキャリパーはブレーキの駆動方式と油種をそろえる
     {
@@ -396,6 +405,13 @@ const RANGE_RULES: RangeRule[] = [
         actualLabel: "リム内幅",
         label: "対応リム内幅",
         unit: "mm",
+        // メーカーの推奨値と実測値の丸め差を吸収する
+        toleranceMm: 0.5,
+        // 推奨範囲外はフックの有無にかかわらず推奨外として注意表示する
+        outsideRangeStatus: "advisory",
+        // フックレスは推奨範囲を超えると外れる危険があるため許容差を適用しない
+        toleranceExcludedKey: "rim_tire_interface",
+        toleranceExcludedValues: ["hookless"],
         // メーカーが公開しない対応幅で未確認を増やさない
         missingBehavior: "ignore",
     },
@@ -728,7 +744,7 @@ export function blocksCategory(
 function compareCockpitInterface(
     frame: CompatibilityInput,
     connectedPart: CompatibilityInput,
-): PairCompatibilityResult {
+): PairCompatibilityResult | null {
     const frameStatus = getFrameCockpitStatus(frame)
 
     // 付属コックピットでも、交換可フレームは規格適合したサードパーティ品を許可
@@ -767,15 +783,17 @@ function compareCockpitInterface(
             frameStatus === "included" ||
             (frameStatus === "open" && !acceptsStandardCockpit(frame))
 
-        return requiresInterfaceMatch
-            ? {
+        // 専用コックピットが要求されるフレームでは非互換
+        if (requiresInterfaceMatch) {
+            return {
                 status: "incompatible",
                 reasons: ["専用コックピットへの適合が確認できない製品です"],
             }
-            : {
-                status: "unknown",
-                reasons: ["コックピット規格が未確認です"],
-            }
+        }
+
+        // 標準コックピットを受け付けるフレームでは、コックピット規格を判定しない
+        // ステムを介する一般的なハンドルは接続規格を持たないため
+        return null
     }
 
     // フレームと相手の接続規格が不一致
@@ -1047,11 +1065,14 @@ function combinePairResults(
     // 最も重い結果を採用
     const hasIncompatible = results.some((result) => result.status === "incompatible")
     const hasUnknown = results.some((result) => result.status === "unknown")
+    const hasAdvisory = results.some((result) => result.status === "advisory")
     const status: CompatibilityStatus = hasIncompatible
         ? "incompatible"
         : hasUnknown
             ? "unknown"
-            : "compatible"
+            : hasAdvisory
+                ? "advisory"
+                : "compatible"
 
     return {
         status,
@@ -1060,7 +1081,24 @@ function combinePairResults(
     }
 }
 
-// 一致ルール1件分の判定。両方の規格が未登録ならnullを返す
+// ベアリングキットか判定する
+// ベアリングキットはフレーム側の規格を持たないため、BB規格の比較から外す
+function isBearingKit(part: CompatibilityInput) {
+    return getSpecification(part, "bb_type") === "bearing_kit"
+}
+
+// ベアリングキットを含むBB規格の比較か判定する
+function skipsBearingKitRule(
+    rule: EqualityRule,
+    candidate: CompatibilityInput,
+    selected: CompatibilityInput,
+) {
+    // BB規格以外のルールは対象外
+    if (rule.specificationKey !== "bb_standard") return false
+    // どちらかがベアリングキットなら比較しない
+    return isBearingKit(candidate) || isBearingKit(selected)
+}
+
 function compareByEqualityRule(
     rule: EqualityRule,
     candidate: CompatibilityInput,
@@ -1142,11 +1180,27 @@ function compareByEqualityRule(
             }
         }
 
+        // 差が大きい場合の表示名
+        const difference = Math.abs(firstNumber - secondNumber).toFixed(1)
+        // 許容差を超えた差を非互換として扱うか
+        const beyondIsIncompatible = rule.beyondToleranceStatus === "incompatible"
+
+        // 調整では吸収できない差として非互換にする
+        if (beyondIsIncompatible) {
+            return {
+                status: "incompatible",
+                reasons: [
+                    `${rule.label}が合いません（差${difference}mm）。取付調整では吸収できません`,
+                ],
+                details: createDetails("incompatible"),
+            }
+        }
+
         // 差が大きい場合は調整範囲の確認を促す
         return {
             status: "unknown",
             reasons: [
-                `${rule.label}が離れています（差${Math.abs(firstNumber - secondNumber).toFixed(1)}mm）。調整範囲を確認してください`,
+                `${rule.label}が離れています（差${difference}mm）。調整範囲を確認してください`,
             ],
             details: createDetails("unknown"),
         }
@@ -1680,15 +1734,48 @@ function compareByRangeRule(
         }
     }
 
-    // 実値が対応範囲の外
-    // 推奨範囲は目安で、実使用できる場合があるため非互換にはせず注意として示す
+    // 許容差を適用しない規格値か（フックレスなど安全側で厳密に見る場合）
+    const excludesTolerance = rule.toleranceExcludedKey !== undefined &&
+        rule.toleranceExcludedValues !== undefined &&
+        rule.toleranceExcludedValues.includes(
+            getSpecification(actualPart, rule.toleranceExcludedKey) ?? "",
+        )
+    // 許容する差（未指定・除外条件に該当する場合は0mm）
+    const tolerance = excludesTolerance ? 0 : (rule.toleranceMm ?? 0)
+    // 許容差を含めた下限・上限
+    const allowedMin = minValue - tolerance
+    const allowedMax = maxValue + tolerance
+
+    // 許容差を超えて対応範囲の外
+    // 推奨範囲は目安で、実使用できる場合があるため非互換にはしない
+    if (actualValue < allowedMin || actualValue > allowedMax) {
+        // 範囲外の状態（フックレスは推奨外、それ以外は設定値に従う）
+        const outsideStatus: CompatibilityStatus = excludesTolerance
+            ? "advisory"
+            : (rule.outsideRangeStatus ?? "unknown")
+        // 範囲外であることを示す理由
+        const outsideReason =
+            `${rule.actualLabel}${actualValue}${rule.unit}は` +
+            `${rule.label}${minValue}〜${maxValue}${rule.unit}の推奨範囲外です`
+        // 理由の補足（適合扱いにする場合だけ注意書きを添える）
+        const outsideSuffix = outsideStatus === "compatible" ? "（メーカー推奨外）" : ""
+        // 範囲外の理由を添えて判定する
+        return {
+            status: outsideStatus,
+            reasons: [`${outsideReason}${outsideSuffix}`],
+            details: createDetails(outsideStatus),
+        }
+    }
+
+    // 対応範囲の外だが許容差の内側
     if (actualValue < minValue || actualValue > maxValue) {
         return {
-            status: "unknown",
+            status: "compatible",
             reasons: [
-                `${rule.actualLabel}${actualValue}${rule.unit}は${rule.label}${minValue}〜${maxValue}${rule.unit}の推奨範囲外です`,
+                `${rule.actualLabel}${actualValue}${rule.unit}は${rule.label}${minValue}〜${maxValue}${rule.unit}から` +
+                    `許容差${tolerance}${rule.unit}以内です`,
             ],
-            details: createDetails("unknown"),
+            details: createDetails("compatible"),
         }
     }
 
@@ -1801,6 +1888,45 @@ function withSummaryDetail(
         ...result,
         details: [{label, status: result.status}],
     }
+}
+
+// 判定ルールが対象にするカテゴリーの組み合わせを返す
+// 計測ツールが対象を手書きせず、実装と同じ組み合わせを測るために使う
+export function getRuleCategoryPairs(): [string, string][] {
+    // 重複を除いたカテゴリーの組み合わせ
+    const pairs = new Map<string, [string, string]>()
+
+    // 1組のカテゴリーを登録する
+    const addPair = (categories: readonly [string, string]) => {
+        // 同じ組み合わせを2回登録しないよう、順序をそろえたキーで判定する
+        const key = [...categories].sort().join("|")
+        // 既に登録済みなら何もしない
+        if (pairs.has(key)) return
+        pairs.set(key, [...categories] as [string, string])
+    }
+
+    // 一致・範囲・非互換のルールから組み合わせを集める
+    for (const rule of [...EQUALITY_RULES, ...RANGE_RULES, ...INCOMPATIBILITY_RULES]) {
+        addPair(rule.categories)
+    }
+    // 上限ルールから組み合わせを集める
+    for (const rule of LIMIT_RULES) {
+        addPair(rule.categories)
+    }
+    // 専用の判定を持つ組み合わせも対象に含める
+    // コックピット・タイヤ・ローターはルール配列とは別の関数で判定する
+    for (const pair of [
+        ["frame", "disc_rotor"],
+        ["frame", "handlebar"],
+        ["frame", "stem"],
+        ["stem", "handlebar"],
+        ["frame", "tire"],
+        ["tire", "inner_tube"],
+    ] as [string, string][]) {
+        addPair(pair)
+    }
+
+    return Array.from(pairs.values())
 }
 
 // 2パーツ間の規格判定。対象カテゴリーの組み合わせがなければnullを返す
@@ -1925,6 +2051,11 @@ export function compareParts(
                 selectedCategory,
             )
         ) {
+            continue
+        }
+
+        // ベアリングキットはフレーム規格を持たないため比較しない
+        if (skipsBearingKitRule(rule, candidate, selected)) {
             continue
         }
 
@@ -2177,15 +2308,21 @@ export function findCompatibilityIssues(
             const existing = issues.get(key)
 
             // 同じパーツ組み合わせの結果は、重要度の高い方を残す
-            // 重い順: 非互換 > 未確認
-            const statusRank = {unknown: 2, incompatible: 3} as const
+            // 重い順: 非互換 > 未確認 > 推奨外
+            const statusRank = {advisory: 1, unknown: 2, incompatible: 3} as const
 
-            if (!existing || statusRank[result.status] > statusRank[existing.status]) {
+            // 推奨外は保存を妨げないため、非互換・未確認の記録対象から外す
+            const status = result.status
+            if (status === "advisory") {
+                continue
+            }
+
+            if (!existing || statusRank[status] > statusRank[existing.status]) {
                 issues.set(key, {
                     slotKeys,
                     partIds: pair.map((item) => item.part.id),
                     reasons,
-                    status: result.status,
+                    status,
                 })
             }
         }
