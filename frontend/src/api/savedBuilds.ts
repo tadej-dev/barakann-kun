@@ -245,6 +245,18 @@ function parseSavedBuildList(value: unknown): SavedBuild[] {
     return builds
 }
 
+// 200 OK応答のJSONを安全に読み込み、非JSON応答を日本語エラーへ変換
+async function readJsonResponse(
+    response: Response,
+    fallbackMessage: string,
+): Promise<unknown> {
+    try {
+        return await response.json()
+    } catch {
+        throw new Error(fallbackMessage)
+    }
+}
+
 // ログインユーザーの保存構成一覧を更新日時順で取得
 export async function fetchSavedBuilds(
     signal?: AbortSignal,
@@ -261,7 +273,9 @@ export async function fetchSavedBuilds(
         return throwApiError(response, "保存構成一覧の取得に失敗しました")
     }
 
-    return parseSavedBuildList(await response.json())
+    return parseSavedBuildList(
+        await readJsonResponse(response, "保存構成一覧のレスポンスを解釈できませんでした"),
+    )
 }
 
 // localStorage移行で1構成をD1へ登録
@@ -289,7 +303,9 @@ export async function createSavedBuild(
         return throwApiError(response, "構成の保存に失敗しました")
     }
 
-    return parseSavedBuild(await response.json())
+    return parseSavedBuild(
+        await readJsonResponse(response, "保存構成のレスポンスを解釈できませんでした"),
+    )
 }
 
 // 現在の選択内容で保存構成を上書き
@@ -316,7 +332,9 @@ export async function updateSavedBuild(
         return throwApiError(response, "構成の上書きに失敗しました")
     }
 
-    return parseSavedBuild(await response.json())
+    return parseSavedBuild(
+        await readJsonResponse(response, "保存構成のレスポンスを解釈できませんでした"),
+    )
 }
 
 // 保存済みパーツのスナップショットを維持したまま名称を変更
@@ -342,7 +360,9 @@ export async function renameSavedBuild(
         return throwApiError(response, "構成名の変更に失敗しました")
     }
 
-    return parseSavedBuild(await response.json())
+    return parseSavedBuild(
+        await readJsonResponse(response, "保存構成のレスポンスを解釈できませんでした"),
+    )
 }
 
 // version一致時だけ保存構成を削除

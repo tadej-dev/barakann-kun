@@ -64,6 +64,7 @@ export function useLogoutWithSave() {
     const [failureKind, setFailureKind] = useState<LogoutFailureKind>(null) // 失敗の種類
     const runIdRef = useRef(0) // 実行番号（古い結果の破棄用）
     const controllerRef = useRef<AbortController | null>(null) // 進行中の保存処理を中断する制御
+    const isLogoutActionInFlightRef = useRef(false) // ログアウト単独実行の二重実行ガード
 
     // 画面を離れるときは進行中の処理を中断する
     useEffect(() => () => {
@@ -188,37 +189,70 @@ export function useLogoutWithSave() {
         setFailureKind(null)
     }, [])
 
-    // 保存せずにログアウトする
+    // 保存せずにログアウト
     const skipSaveAndLogout = useCallback(async () => {
-        cancel()
-        // ログアウトに成功したか
-        const loggedOut = await logout()
+        // ログアウト実行中の重複呼び出しを防ぐ
+        if (isLogoutActionInFlightRef.current) {
+            return
+        }
 
-        // ログアウトに失敗した場合は、ダイアログを開き直して知らせる
-        if (!loggedOut) {
-            setStatus("failed")
-            setFailureKind("skip-logout")
-            setErrorMessage(
-                "ログアウトに失敗しました。もう一度お試しください。",
-            )
+        isLogoutActionInFlightRef.current = true
+        cancel()
+
+        try {
+            // ログアウトに成功したか
+            const loggedOut = await logout()
+
+            // ログアウトに失敗した場合は、ダイアログを開き直して知らせる
+            if (!loggedOut) {
+                setStatus("failed")
+                setFailureKind("skip-logout")
+                setErrorMessage(
+                    "ログアウトに失敗しました。もう一度お試しください。",
+                )
+            }
+        } finally {
+            isLogoutActionInFlightRef.current = false
         }
     }, [cancel, logout])
 
     // 保存済みの状態で、ログアウトだけをやり直す
     const logoutOnly = useCallback(async () => {
-        cancel()
-        // ログアウトに成功したか
-        const loggedOut = await logout()
-
-        // ログアウトに失敗したら失敗状態を表示
-        if (!loggedOut) {
-            setStatus("failed")
-            setFailureKind("logout")
-            setErrorMessage(
-                "ログアウトに失敗しました。もう一度お試しください。",
-            )
+        // ログアウト実行中の重複呼び出しを防ぐ
+        if (isLogoutActionInFlightRef.current) {
+            return
         }
-    }, [cancel, logout])
+
+        const runId = ++runIdRef.current
+        isLogoutActionInFlightRef.current = true
+        setStatus("saving")
+        setErrorMessage("")
+
+        try {
+            // ログアウトに成功したか
+            const loggedOut = await logout()
+
+            // 実行中にキャンセルされていれば結果を画面へ反映しない
+            if (runIdRef.current !== runId) {
+                return
+            }
+
+            // ログアウトに失敗したら失敗状態を表示
+            if (!loggedOut) {
+                setStatus("failed")
+                setFailureKind("logout")
+                setErrorMessage(
+                    "ログアウトに失敗しました。もう一度お試しください。",
+                )
+                return
+            }
+
+            setStatus("idle")
+            setFailureKind(null)
+        } finally {
+            isLogoutActionInFlightRef.current = false
+        }
+    }, [logout])
 
     // 失敗の種類に応じて再試行する
     const retry = useCallback(async () => {

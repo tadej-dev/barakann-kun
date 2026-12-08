@@ -66,6 +66,7 @@ export function useConfigListController({
     const [dialog, setDialog] = useState<DialogState | null>(null) // 表示中のダイアログ（非表示はnull）
     const [selectedConfigIds, setSelectedConfigIds] = useState<string[]>([]) // 一括削除で選択した構成ID
     const previousAuthUserIdRef = useRef(authUserId) // 直前の認証ユーザーID
+    const isSubmittingRef = useRef(false) // ダイアログ確定処理の同期的な二重送信ガード
 
     // 認証ユーザーが変わったら、前ユーザーの操作対象とダイアログを破棄
     useEffect(() => {
@@ -271,12 +272,19 @@ export function useConfigListController({
         }
     }
 
-    // 操作を確定する
+    // 操作を確定
     async function submitDialog() {
-        // ダイアログ非表示・通信中は確定しない
-        if (!dialog || configsOperation !== null || isSavingConfigOrder) {
+        // ダイアログ非表示・通信中・確定処理中は二重送信しない
+        if (
+            !dialog ||
+            isSubmittingRef.current ||
+            configsOperation !== null ||
+            isSavingConfigOrder
+        ) {
             return
         }
+
+        isSubmittingRef.current = true
 
         try {
             // 追加操作の確定
@@ -400,7 +408,9 @@ export function useConfigListController({
                 }
             }
         } catch {
-            // APIやStorageのエラーはカード下部の共通メッセージへ表示する
+            // APIやStorageのエラーはカード下部の共通メッセージへ表示
+        } finally {
+            isSubmittingRef.current = false
         }
     }
 

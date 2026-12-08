@@ -191,6 +191,45 @@ describe("useLogoutWithSave", () => {
         expect(logoutMock).not.toHaveBeenCalled()
     })
 
+    // 保存済み後のログアウト再試行が成功したらダイアログを閉じ、二重実行を防ぐことを確認
+    it("ログアウト再試行の成功で待機状態へ戻り二重実行しない", async () => {
+        stubFetch()
+        respondToFlush(true)
+        logoutMock.mockResolvedValueOnce(false)
+        const {result} = renderHook(() => useLogoutWithSave())
+
+        act(() => {
+            void result.current.saveAndLogout()
+        })
+
+        await waitFor(() => {
+            expect(result.current.status).toBe("failed")
+        })
+        expect(result.current.failureKind).toBe("logout")
+
+        let resolveLogout: ((ok: boolean) => void) | undefined
+        logoutMock.mockImplementationOnce(
+            () => new Promise<boolean>((resolve) => {
+                resolveLogout = resolve
+            }),
+        )
+
+        act(() => {
+            void result.current.retry()
+            void result.current.retry()
+        })
+
+        expect(logoutMock).toHaveBeenCalledTimes(2)
+        expect(result.current.status).toBe("saving")
+
+        await act(async () => {
+            resolveLogout?.(true)
+            await Promise.resolve()
+        })
+
+        expect(result.current.status).toBe("idle")
+    })
+
     // ログアウトだけの再試行で再び失敗しても、保存済みの表示を保つ
     it("ログアウト再試行の失敗では保存済みの状態を保つ", async () => {
         stubFetch()

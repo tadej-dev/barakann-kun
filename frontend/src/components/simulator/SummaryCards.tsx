@@ -113,7 +113,7 @@ export function SummaryCards({
             : 0 // 構成完了率(0〜100%)
     const totalWeightBarPercent = Math.min(
         100,
-        (totalWeight / WEIGHT_BAR_MAX_GRAMS) * 100,
+        Math.max(0, (totalWeight / WEIGHT_BAR_MAX_GRAMS) * 100),
     ) // 部位別重量バーの全体幅(0〜100%)
 
     // 基準フレームから抽出した主要規格チップ一覧
@@ -158,8 +158,8 @@ export function SummaryCards({
 
     // UCI 6.8kg基準に対する重量ステータス表示
     const uciStatus = useMemo(() => {
-        // 重量が0gの未構成状態
-        if (totalWeight === 0) {
+        // 重量が0g以下の未構成状態
+        if (totalWeight <= 0) {
             return {label: "未計測", variant: "secondary" as const}
         }
 

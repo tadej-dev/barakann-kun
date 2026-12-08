@@ -311,6 +311,153 @@ describe("useConfigAutoSave（未ログイン時）", () => {
         expect(setItem).not.toHaveBeenCalled()
     })
 
+    // 待機タイマー中に別構成へ切り替えても、切替前構成の未保存編集を即時保存して失わないことを確認
+    it("待機中に構成を切り替えると切替前構成の編集を即時保存する", async () => {
+        const configA: SavedBuild = {
+            id: "config-a",
+            name: "構成A",
+            version: 1,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            parts: [],
+        } // 切替前の構成
+        const configB: SavedBuild = {
+            id: "config-b",
+            name: "構成B",
+            version: 1,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            parts: [],
+        } // 切替先の構成
+        const updateConfig = vi.fn(async (config: SavedBuild, parts: SavedBuildPart[]) => ({
+            ...config,
+            version: config.version + 1,
+            parts,
+        })) // 更新APIモック
+
+        const {rerender} = renderHook(
+            (props: {
+                activeConfigId: string
+                selectedParts: SelectedParts
+                isConfigLoading: boolean
+            }) => {
+                useConfigAutoSave({
+                    collection: {
+                        configs: [configA, configB],
+                        configsOperation: null,
+                        updateConfig,
+                    } as unknown as ConfigCollection,
+                    selectedParts: props.selectedParts,
+                    activeConfigId: props.activeConfigId,
+                    isConfigLoading: props.isConfigLoading,
+                    isActiveConfigLoaded: true,
+                    autoSaveEnabled: true,
+                })
+            },
+            {
+                initialProps: {
+                    activeConfigId: "config-a",
+                    selectedParts: {
+                        frame: createPart(10, 500000, 1133),
+                    } as SelectedParts,
+                    isConfigLoading: false,
+                },
+            },
+        )
+
+        // 800ms未満で構成Bへ切り替え、待機中の構成A編集が即時保存されることを確認
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(200)
+            rerender({
+                activeConfigId: "config-b",
+                selectedParts: {},
+                isConfigLoading: true,
+            })
+            await Promise.resolve()
+        })
+
+        expect(updateConfig).toHaveBeenCalledTimes(1)
+        expect(updateConfig).toHaveBeenCalledWith(
+            configA,
+            [{slotKey: "frame", partId: 10, price: 500000, weight: 1133}],
+        )
+    })
+
+    // 待機中に編集を保存済み状態へ戻してから構成を切り替えた場合、古い予約を保存しないことを確認
+    it("待機中に編集を元へ戻してから構成を切り替えても保存しない", async () => {
+        const configA: SavedBuild = {
+            id: "config-a",
+            name: "構成A",
+            version: 1,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            parts: [],
+        } // 切替前の構成
+        const configB: SavedBuild = {
+            id: "config-b",
+            name: "構成B",
+            version: 1,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            parts: [],
+        } // 切替先の構成
+        const updateConfig = vi.fn(async (config: SavedBuild, parts: SavedBuildPart[]) => ({
+            ...config,
+            version: config.version + 1,
+            parts,
+        })) // 更新APIモック
+
+        const {rerender} = renderHook(
+            (props: {
+                activeConfigId: string
+                selectedParts: SelectedParts
+                isConfigLoading: boolean
+            }) => {
+                useConfigAutoSave({
+                    collection: {
+                        configs: [configA, configB],
+                        configsOperation: null,
+                        updateConfig,
+                    } as unknown as ConfigCollection,
+                    selectedParts: props.selectedParts,
+                    activeConfigId: props.activeConfigId,
+                    isConfigLoading: props.isConfigLoading,
+                    isActiveConfigLoaded: true,
+                    autoSaveEnabled: true,
+                })
+            },
+            {
+                initialProps: {
+                    activeConfigId: "config-a",
+                    selectedParts: {
+                        frame: createPart(10, 500000, 1133),
+                    } as SelectedParts,
+                    isConfigLoading: false,
+                },
+            },
+        )
+
+        // 800ms未満で空へ戻してReactへ反映した後、構成Bへ切り替え
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(200)
+            rerender({
+                activeConfigId: "config-a",
+                selectedParts: {},
+                isConfigLoading: false,
+            })
+        })
+        await act(async () => {
+            rerender({
+                activeConfigId: "config-b",
+                selectedParts: {},
+                isConfigLoading: true,
+            })
+            await Promise.resolve()
+        })
+
+        expect(updateConfig).not.toHaveBeenCalled()
+    })
+
     // 保存に失敗した内容を、内容が変わるまで自動で再送しない
     it("保存に失敗した内容を自動で再送しない", async () => {
         // 保存対象の構成

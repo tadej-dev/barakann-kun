@@ -144,7 +144,12 @@ export function simulatorReducer(
 
             for (const categoryKey of
                 action.part.blockedCategoryKeys ?? []) {
-                // 新しいパーツが占有するカテゴリーの既存パーツを先に解除し、二重選択を防ぐ。
+                // 交換可能な付属コックピットなど占有扱いから除くカテゴリーは既存選択を残す
+                if (!blocksCategory(action.part, categoryKey)) {
+                    continue
+                }
+
+                // 新しいパーツが占有するカテゴリーの既存パーツを先に解除し、二重選択を防ぐ
                 for (const slotKey of Object.keys(nextSelectedParts)) {
                     // 選択中パーツが同じカテゴリーの枠にあれば解除
                     if (

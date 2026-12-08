@@ -40,7 +40,10 @@ export function useConfigOrder({
     }, [userId])
 
     // 表示順を取得し、認証ユーザーの結果だけを反映
-    const reload = useCallback(async (signal?: AbortSignal) => {
+    const reload = useCallback(async (
+        signal?: AbortSignal,
+        options?: {preserveError?: boolean},
+    ) => {
         // 取得対象のユーザーID
         const requestUserId = userId
 
@@ -72,9 +75,12 @@ export function useConfigOrder({
             }
 
             setOrder(nextOrder)
-            setErrorMessage("")
-            setErrorUserId(null)
-            setErrorReloadKey(null)
+            // ロールバック再取得時は保存失敗のエラー表示を消さずに残す
+            if (!options?.preserveError) {
+                setErrorMessage("")
+                setErrorUserId(null)
+                setErrorReloadKey(null)
+            }
             setLoadedUserId(requestUserId)
             setLoadedReloadKey(reloadKey)
         } catch (error) {
@@ -238,7 +244,7 @@ export function useConfigOrder({
                         )
                         setErrorUserId(requestUserId)
                         setErrorReloadKey(reloadKey)
-                        await reload()
+                        await reload(undefined, {preserveError: true})
                     }
 
                     throw error

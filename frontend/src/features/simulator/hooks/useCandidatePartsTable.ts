@@ -114,8 +114,8 @@ export function useCandidatePartsTable(
     const effectiveFilters = useMemo<CandidateFilterState>(() => ({
         // 候補に存在するメーカーだけを選択状態として残す。
         brands: filters.brands.filter((brand) => brands.includes(brand)),
-        // 比較相手が無いときは「適合のみ」等で空にならないよう全件表示へ戻す。
-        viewMode: canEvaluateCompatibility ? filters.viewMode : "all",
+        // 表示フィルターが出ないフレーム枠や比較相手が無いときは全件表示へ戻す
+        viewMode: showViewFilter ? filters.viewMode : "all",
         // 候補に存在するコックピット状態だけを選択状態として残す。
         cockpits: filters.cockpits.filter((status) => cockpitStatuses.includes(status)),
         // 候補に存在する年式だけを選択状態として残す。
@@ -129,10 +129,10 @@ export function useCandidatePartsTable(
         ),
     }), [
         brands,
-        canEvaluateCompatibility,
         cockpitStatuses,
         filters,
         hasIntegratedHandlebars,
+        showViewFilter,
         modelYears,
         specFilters,
     ])

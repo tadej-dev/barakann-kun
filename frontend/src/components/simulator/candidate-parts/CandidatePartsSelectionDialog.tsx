@@ -46,7 +46,11 @@ export function CandidatePartsSelectionDialog({
                             ? "選択中のパーツを置き換えますか？"
                             : "規格未確認のパーツを選択しますか？"}
                     </AlertDialog.Title>
-                    <AlertDialog.Description className="mt-2 text-sm text-muted-foreground">
+                    <AlertDialog.Description
+                        render={
+                            <div className="mt-2 text-sm text-muted-foreground" />
+                        }
+                    >
                         {hasReplacement && (
                             <p>
                                 {selection?.removedPartNames.join("、")}を解除して、
@@ -66,14 +70,15 @@ export function CandidatePartsSelectionDialog({
                     </AlertDialog.Description>
 
                     <div className="mt-5 flex justify-center gap-2">
-                        <AlertDialog.Close
+                        <button
+                            type="button"
                             className={buttonVariants({
                                 variant: hasReplacement ? "destructive" : "default",
                             })}
                             onClick={onConfirm}
                         >
                             {hasReplacement ? "置き換える" : "選択する"}
-                        </AlertDialog.Close>
+                        </button>
                         <AlertDialog.Close
                             className={buttonVariants({variant: "outline"})}
                             onClick={onCancel}

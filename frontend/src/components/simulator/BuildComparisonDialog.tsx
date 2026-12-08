@@ -16,6 +16,7 @@ import {
 import {diagnoseBuild} from "@/features/simulator/buildDiagnosis"
 import {getPartVariantLabel} from "@/features/simulator/partDisplay"
 import {
+    collectReplacedCockpitCategories,
     getPartPackageUnit,
     sumIncludedItemsWeight,
 } from "@/features/simulator/partCompatibility"
@@ -66,7 +67,20 @@ function snapshotTotals(
     build: ComparisonBuild,
     partsById: ReadonlyMap<number, Part>,
 ) {
-    const countedPairIds = new Set<number>()
+    const countedPairIds = new Set<number>() // 集計済みの前後ペア商品ID
+    const resolvedParts = build.parts
+        .map((snapshot) => partsById.get(snapshot.partId))
+        .filter((part): part is Part => part !== undefined) // 比較対象構成の解決済みパーツ一覧
+    const selectedCategoryKeys = collectReplacedCockpitCategories(resolvedParts) // 交換済みコックピットとみなすカテゴリーキー集合
+    // カタログ未解決のスロットキーも選択済みカテゴリーとして補完
+    for (const snapshot of build.parts) {
+        const categoryKey = getPartSlotCategoryKey(snapshot.slotKey)
+
+        // フレーム以外のカテゴリーキーを追加
+        if (categoryKey !== "frame") {
+            selectedCategoryKeys.add(categoryKey)
+        }
+    }
 
     return build.parts.reduce((totals, snapshot) => {
         const part = partsById.get(snapshot.partId)
@@ -84,7 +98,7 @@ function snapshotTotals(
         return {
             price: totals.price + snapshot.price,
             weight: totals.weight + snapshot.weight +
-                (part ? sumIncludedItemsWeight(part) : 0),
+                (part ? sumIncludedItemsWeight(part, selectedCategoryKeys) : 0),
         }
     }, {price: 0, weight: 0})
 }

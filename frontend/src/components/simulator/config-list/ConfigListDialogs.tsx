@@ -60,8 +60,12 @@ export function ConfigListDialogs({controller}: ConfigListDialogsProps) {
                                 onChange={(event) =>
                                     changeDialogName(event.target.value)}
                                 onKeyDown={(event) => {
-                                    // 構成名が有効な状態でEnterキーが押されたとき
-                                    if (event.key === "Enter" && isNameValid) {
+                                    // IME変換確定を除くEnterキーで構成名が有効なとき
+                                    if (
+                                        event.key === "Enter" &&
+                                        !event.nativeEvent.isComposing &&
+                                        isNameValid
+                                    ) {
                                         event.preventDefault()
                                         void submitDialog()
                                     }

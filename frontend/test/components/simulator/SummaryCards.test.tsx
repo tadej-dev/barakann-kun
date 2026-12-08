@@ -114,6 +114,42 @@ describe("SummaryCards", () => {
         expect(screen.getByText("パーツ本体")).toBeTruthy()
     })
 
+    // 負の重量が渡されても未計測表示となりバー幅が負値にならないことを確認
+    it("負の重量でも未計測として扱いバー幅を0以上に保つ", () => {
+        render(
+            <SummaryCards
+                totalsBreakdown={{
+                    totalPrice: 0,
+                    totalWeight: -100,
+                    basePrice: 0,
+                    baseWeight: -100,
+                    includedItems: [],
+                    setComponents: [],
+                    excludedItems: [],
+                    referencePrices: [],
+                }}
+                activeConfigName="構成1"
+                selectedParts={{}}
+                sectionMetrics={{
+                    sectionWeights: {
+                        frame_group: 0,
+                        drivetrain_group: 0,
+                        wheel_group: 0,
+                        cockpit_group: 0,
+                    },
+                    filledSlots: 0,
+                    totalSlots: 10,
+                }}
+            />,
+        )
+
+        expect(screen.getByText("未計測")).toBeTruthy()
+        expect(screen.queryByText(/UCI 6\.8kg未満/)).toBeNull()
+        const barTrack = screen.getByTitle("赤線はUCI最低重量規定 6.8kg")
+        const barFill = barTrack.firstElementChild as HTMLElement | null
+        expect(barFill?.style.width).toBe("0%")
+    })
+
     // 3列表示は横方向、1列表示は縦方向にだけ動かす
     it("ドラッグの移動軸を固定する", () => {
         const transform = {x: 10, y: 20, scaleX: 1, scaleY: 1}

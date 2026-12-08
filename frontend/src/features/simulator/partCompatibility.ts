@@ -1,5 +1,7 @@
 import {
+    allowsCockpitReplacement,
     appliesToPosition,
+    blocksCategory,
     compareParts,
     findCompatibilityIssues,
     getFrameCockpitStatus,
@@ -439,6 +441,10 @@ export function getTotalsBreakdown(
     const excludedItems: TotalsIncludedItem[] = []
     // 参考価格として表示する付属品
     const referencePrices: TotalsIncludedItem[] = []
+    // 交換済みコックピットとみなすカテゴリーキー集合（一体型ハンドルが占有するステムを含む）
+    const selectedCategoryKeys = collectReplacedCockpitCategories(
+        Object.values(selectedParts),
+    )
 
     for (const part of Object.values(selectedParts)) {
         // ペア商品は前後のスロットで二重に加算しない
@@ -455,6 +461,17 @@ export function getTotalsBreakdown(
         baseWeight += part.weight
 
         for (const item of part.includedItems ?? []) {
+            // 交換可能コックピット付属フレームで置換パーツが選ばれている場合、付属コックピット重量は二重計上しない
+            if (
+                isReplacedIncludedCockpitItem(
+                    part,
+                    item.categoryKey,
+                    selectedCategoryKeys,
+                )
+            ) {
+                continue
+            }
+
             // 数量込みの重量と参考価格
             const totalWeight = item.quantity * item.weight
             const totalPrice = item.price != null
@@ -512,12 +529,69 @@ export function calculateSelectedPartsTotals(selectedParts: SelectedParts) {
     return {price: breakdown.totalPrice, weight: breakdown.totalWeight}
 }
 
-// カテゴリー付き付属品の重量を数量込みで合計する。価格は加算しない。
-// セット構成品の重量はセット本体の重量に含まれるため、二重計算しないよう除外する。
-export function sumIncludedItemsWeight(part: Part): number {
+// 選択済みパーツ群から、付属コックピットを置き換えるカテゴリーキー集合を収集
+// 一体型ハンドルを選んだ場合はハンドル本体に加えて占有するステムも置換済みとして扱う
+export function collectReplacedCockpitCategories(
+    parts: Iterable<Part>,
+): Set<string> {
+    const replacedCategories = new Set<string>()
+
+    for (const part of parts) {
+        // カテゴリー未設定またはフレーム自身の占有は置換元から除く
+        if (!part.categoryKey || part.categoryKey === "frame") {
+            continue
+        }
+
+        replacedCategories.add(part.categoryKey)
+
+        for (const blockedCategoryKey of part.blockedCategoryKeys ?? []) {
+            // フレーム以外のパーツが占有するカテゴリー（例: 一体型ハンドルのstem）も置換済みに含める
+            if (blocksCategory(part, blockedCategoryKey)) {
+                replacedCategories.add(blockedCategoryKey)
+            }
+        }
+    }
+
+    return replacedCategories
+}
+
+// 交換可能な付属コックピットが別パーツへ置き換えられているか判定
+export function isReplacedIncludedCockpitItem(
+    part: Part,
+    itemCategoryKey: string | null,
+    selectedCategoryKeys?: ReadonlySet<string>,
+): boolean {
+    // 交換先カテゴリー集合が無い、または対象フレームでなければ置換扱いしない
+    if (
+        !selectedCategoryKeys ||
+        part.categoryKey !== "frame" ||
+        !allowsCockpitReplacement(part)
+    ) {
+        return false
+    }
+
+    return (
+        (itemCategoryKey === "handlebar" || itemCategoryKey === "stem") &&
+        selectedCategoryKeys.has(itemCategoryKey)
+    )
+}
+
+// カテゴリー付き付属品の重量を数量込みで合計（価格は加算しない）
+// セット構成品と交換済み付属コックピットは二重計上を防ぐため除外
+export function sumIncludedItemsWeight(
+    part: Part,
+    selectedCategoryKeys?: ReadonlySet<string>,
+): number {
     return (part.includedItems ?? [])
         .filter((item) => item.categoryKey !== null)
         .filter((item) => !item.isSetComponent)
+        .filter((item) =>
+            !isReplacedIncludedCockpitItem(
+                part,
+                item.categoryKey,
+                selectedCategoryKeys,
+            ),
+        )
         .reduce((total, item) => total + item.quantity * item.weight, 0)
 }
 
