@@ -1,0 +1,134 @@
+// @vitest-environment jsdom
+import {act, cleanup, renderHook, waitFor} from "@testing-library/react"
+import {afterEach, describe, expect, it, vi} from "vitest"
+
+import * as savedBuildsApi from "@/api/savedBuilds"
+import {useSavedBuilds} from "@/features/saved-builds/useSavedBuilds"
+
+// テスト用の保存構成データを作成
+function createBuild(id: string, name: string, version = 1): savedBuildsApi.SavedBuild {
+    return {
+        id,
+        name,
+        version,
+        parts: [],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+    }
+}
+
+// 各テスト後にDOMとスパイを復元
+afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+})
+
+// ログイン時の保存構成一覧・CRUD操作・エラー管理フックを検証
+describe("useSavedBuilds", () => {
+    // 未ログイン時はAPIを呼ばず空一覧を返すことを検証
+    it("enabledがfalseのときはAPIを呼ばず空一覧を返す", () => {
+        const fetchSpy = vi.spyOn(savedBuildsApi, "fetchSavedBuilds")
+        const {result} = renderHook(() =>
+            useSavedBuilds({enabled: false, userId: null}),
+        )
+
+        expect(fetchSpy).not.toHaveBeenCalled()
+        expect(result.current.builds).toEqual([])
+        expect(result.current.isLoading).toBe(false)
+    })
+
+    // 初期取得から作成・名前変更・更新・削除までの状態遷移を検証
+    it("create・rename・update・removeで保存構成一覧が正しく更新される", async () => {
+        const build1 = createBuild("11111111-1111-4111-8111-111111111111", "初期構成")
+        const build2 = createBuild("22222222-2222-4222-8222-222222222222", "レース用")
+        const renamedBuild2 = createBuild(build2.id, "決戦用", 2)
+        const updatedBuild2 = {
+            ...renamedBuild2,
+            version: 3,
+        }
+
+        vi.spyOn(savedBuildsApi, "fetchSavedBuilds").mockResolvedValue([build1])
+        vi.spyOn(savedBuildsApi, "createSavedBuild").mockResolvedValue(build2)
+        vi.spyOn(savedBuildsApi, "renameSavedBuild").mockResolvedValue(renamedBuild2)
+        vi.spyOn(savedBuildsApi, "updateSavedBuild").mockResolvedValue(updatedBuild2)
+        vi.spyOn(savedBuildsApi, "deleteSavedBuild").mockResolvedValue(undefined)
+
+        const {result} = renderHook(() =>
+            useSavedBuilds({enabled: true, userId: "user-1"}),
+        )
+
+        await waitFor(() => {
+            expect(result.current.builds).toEqual([build1])
+        })
+
+        // 作成
+        await act(async () => {
+            await result.current.create("レース用", [])
+        })
+        expect(result.current.builds.map((item) => item.id)).toEqual([
+            build2.id,
+            build1.id,
+        ])
+
+        // 名前変更
+        await act(async () => {
+            await result.current.rename(build2, "決戦用")
+        })
+        expect(result.current.builds[0]?.name).toBe("決戦用")
+
+        // 更新
+        await act(async () => {
+            await result.current.update(renamedBuild2, [])
+        })
+        expect(result.current.builds[0]?.version).toBe(3)
+
+        // 削除
+        await act(async () => {
+            await result.current.remove(updatedBuild2)
+        })
+        expect(result.current.builds.map((item) => item.id)).toEqual([build1.id])
+    })
+
+    // API失敗時にエラーメッセージが設定され一覧が壊れないことを検証
+    it("削除失敗時にerrorMessageへ失敗理由を反映し一覧を保持", async () => {
+        const build1 = createBuild("11111111-1111-4111-8111-111111111111", "初期構成")
+        vi.spyOn(savedBuildsApi, "fetchSavedBuilds").mockResolvedValue([build1])
+        vi.spyOn(savedBuildsApi, "deleteSavedBuild").mockRejectedValue(
+            new Error("競合が発生しました"),
+        )
+
+        const {result} = renderHook(() =>
+            useSavedBuilds({enabled: true, userId: "user-1"}),
+        )
+
+        await waitFor(() => {
+            expect(result.current.builds).toEqual([build1])
+        })
+
+        await act(async () => {
+            await expect(result.current.remove(build1)).rejects.toThrow(
+                "競合が発生しました",
+            )
+        })
+
+        expect(result.current.errorMessage).toBe("競合が発生しました")
+        // 削除失敗時は対象構成を一覧に残す
+        expect(result.current.builds).toEqual([build1])
+    })
+
+    // 初期取得失敗時にerrorMessageへ失敗理由が設定されることを検証
+    it("初期取得失敗時にerrorMessageへ失敗理由を設定", async () => {
+        vi.spyOn(savedBuildsApi, "fetchSavedBuilds").mockRejectedValue(
+            new Error("一覧の取得に失敗しました"),
+        )
+
+        const {result} = renderHook(() =>
+            useSavedBuilds({enabled: true, userId: "user-1"}),
+        )
+
+        await waitFor(() => {
+            expect(result.current.errorMessage).toBe("一覧の取得に失敗しました")
+        })
+        expect(result.current.builds).toEqual([])
+    })
+})

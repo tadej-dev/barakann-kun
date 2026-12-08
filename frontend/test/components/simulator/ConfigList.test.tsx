@@ -3,7 +3,6 @@ import {afterEach, describe, expect, it, vi} from "vitest"
 import {cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react"
 
 import type {SavedBuild} from "@/api/savedBuilds"
-import {SidebarProvider} from "@/components/ui/sidebar"
 import {ConfigList} from "@/components/simulator/ConfigList"
 import type {ConfigCollection} from "@/features/simulator/useConfigCollection"
 
@@ -89,24 +88,22 @@ function renderConfigList(
     } = {},
 ) {
     return render(
-        <SidebarProvider>
-            <ConfigList
-                categories={[]}
-                collection={createGuestCollection({
-                    configs: options.configs,
-                    createConfig: options.createConfig,
-                    removeConfig: options.removeConfig,
-                })}
-                activeConfigId={options.configs?.[0]?.id ?? "config-1"}
-                selectedParts={{}}
-                isConfigLoading={false}
-                configErrorMessage=""
-                onConfigChange={options.onConfigChange ?? (() => {})}
-                onConfigSelect={options.onConfigSelect ?? (() => {})}
-                onConfigPrefetch={() => {}}
-                onClearConfig={() => {}}
-            />
-        </SidebarProvider>,
+        <ConfigList
+            categories={[]}
+            collection={createGuestCollection({
+                configs: options.configs,
+                createConfig: options.createConfig,
+                removeConfig: options.removeConfig,
+            })}
+            activeConfigId={options.configs?.[0]?.id ?? "config-1"}
+            selectedParts={{}}
+            isConfigLoading={false}
+            configErrorMessage=""
+            onConfigChange={options.onConfigChange ?? (() => {})}
+            onConfigSelect={options.onConfigSelect ?? (() => {})}
+            onConfigPrefetch={() => {}}
+            onClearConfig={() => {}}
+        />,
     )
 }
 
