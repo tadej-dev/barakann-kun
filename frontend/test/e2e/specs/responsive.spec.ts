@@ -98,6 +98,34 @@ test.describe("構成選択バー", () => {
     })
 })
 
+// スマホ幅で主要ページに横はみ出しが起きないことを確認
+test.describe("横はみ出し防止", () => {
+    // スマホ幅で主要ページに横スクロールのはみ出しが無いことを確認
+    test("スマホ幅で主要ページが画面幅を横にはみ出さない", async ({
+        page,
+    }, testInfo) => {
+        // スマホ幅のプロジェクトだけ確認
+        test.skip(testInfo.project.name !== "mobile", "スマホ幅のプロジェクトのみ")
+
+        const paths = ["/", "/guide", "/terms", "/privacy"]
+
+        for (const targetPath of paths) {
+            await page.goto(targetPath)
+            await page.waitForLoadState("networkidle")
+
+            const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+                scrollWidth: document.documentElement.scrollWidth,
+                innerWidth: window.innerWidth,
+            }))
+
+            expect(
+                scrollWidth,
+                `${targetPath} で横はみ出しが発生 (${scrollWidth} > ${innerWidth})`,
+            ).toBeLessThanOrEqual(innerWidth)
+        }
+    })
+})
+
 // 主要なダイアログが画面内に収まることを確認
 test.describe("ダイアログの表示", () => {
     // 構成名変更ダイアログの画面内表示とキャンセルを確認

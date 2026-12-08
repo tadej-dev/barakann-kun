@@ -352,3 +352,35 @@ test("アカウント削除ダイアログをキーボードで操作できる",
     // 閉じた後はメニューを開いたアカウントメニューへフォーカスが戻る
     await expect(header.accountMenuButton).toBeFocused()
 })
+
+// パーツ選択済み状態および構成追加ダイアログ表示中の重大なa11y違反が無いことを確認
+test("パーツ選択済みと構成追加ダイアログ表示中に重大なアクセシビリティ違反が無い", async ({
+    page,
+    configList,
+    simulatorPage,
+}) => {
+    await page.goto("/")
+    await expect(simulatorPage.selectedPartsTable).toBeVisible()
+    await expect(simulatorPage.candidatePartsTable).toBeVisible()
+
+    // 候補データの読み込み完了を待ってから先頭フレームを選択
+    await waitForCandidateDataRows(page)
+    const firstCandidateButton = simulatorPage.candidatePartsTable
+        .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
+        .first()
+    await expect(firstCandidateButton).toBeVisible()
+    await firstCandidateButton.click()
+    await expect(firstCandidateButton).toHaveAttribute("aria-pressed", "true")
+
+    await expectNoSeriousViolations(page, "パーツ選択済み状態")
+
+    // 構成追加ダイアログを開いた状態で重大な違反が無いことを確認
+    await configList.openIfMobile()
+    await configList.addButton.click()
+    const addDialog = page.getByRole("dialog")
+    await expect(addDialog).toBeVisible()
+    await expectNoSeriousViolations(page, "構成追加ダイアログ表示中")
+
+    await page.keyboard.press("Escape")
+    await expect(addDialog).toBeHidden()
+})
