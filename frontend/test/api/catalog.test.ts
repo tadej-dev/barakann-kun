@@ -60,11 +60,15 @@ describe("catalog API", () => {
         )
     })
 
-    // 重量・価格などの数値がNaNなら、合計計算へ進めずレスポンスを拒否
-    it("パーツ一覧の不正な数値を拒否する", async () => {
+    // 価格がnull・負数・文字列など不正な値なら、合計計算へ進めずレスポンスを拒否
+    it.each([
+        ["null", null],
+        ["負数", -1],
+        ["文字列", "100"],
+    ])("パーツ一覧の不正な価格(%s)を拒否する", async (_label, invalidPrice) => {
         vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([{
             ...PART,
-            price: Number.NaN,
+            price: invalidPrice,
         }])))
 
         await expect(fetchParts("frame")).rejects.toThrow(

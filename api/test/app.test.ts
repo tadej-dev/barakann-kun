@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs"
 
-import {describe, expect, it} from "vitest"
+import {beforeEach, describe, expect, it} from "vitest"
 import type {Adapter} from "@auth/core/adapters"
 
 import {createApp} from "../src/app"
@@ -48,17 +48,27 @@ const part: Part = {
     specifications: {},
 }
 
+// 呼び出し引数を記録するカタログRepositoryモック
+type TestCatalogRepository = CatalogRepository & {
+    lastPartIds: number[] | null // findPartsByIdsへ渡されたID一覧
+}
+
 // D1を使わずにルートの振る舞いを検証するRepositoryモック
-function createRepository(): CatalogRepository {
-    return {
+function createRepository(): TestCatalogRepository {
+    const repository: TestCatalogRepository = {
+        lastPartIds: null,
         findCategories: async () => [category],
         findPartsByCategory: async (categoryKey) => (
             categoryKey === "frame" ? [part] : []
         ),
-        findPartsByIds: async (ids) => (
-            ids.includes(part.id) ? [part] : []
-        ),
+        findPartsByIds: async (ids) => {
+            repository.lastPartIds = ids
+
+            return ids.includes(part.id) ? [part] : []
+        },
     }
+
+    return repository
 }
 
 // 認証ライブラリ検証用のWorkers Bindings
@@ -366,9 +376,16 @@ async function getAuthenticatedCsrfRequest(
 
 // カタログAPIのルートテスト
 describe("catalog API", () => {
-    const app = createApp({
-        catalogRepository: createRepository(),
-        authAdapter: createAuthAdapter(),
+    let catalogRepository: TestCatalogRepository // 各テストで共有しないカタログモック
+    let app: ReturnType<typeof createApp> // 各テストで初期化するアプリ
+
+    // 各テスト前にモックを初期化
+    beforeEach(() => {
+        catalogRepository = createRepository()
+        app = createApp({
+            catalogRepository,
+            authAdapter: createAuthAdapter(),
+        })
     })
 
     it("returns health status with security headers", async () => {
@@ -410,6 +427,7 @@ describe("catalog API", () => {
 
         expect(response.status).toBe(200)
         expect(await response.json()).toEqual([part])
+        expect(catalogRepository.lastPartIds).toEqual([1, 2])
     })
 
     it("rejects invalid IDs", async () => {
@@ -676,11 +694,17 @@ describe("authentication API", () => {
 
 // 構成の表示順を保存・取得するAPI検証
 describe("config order API", () => {
-    const configOrderRepository = new TestConfigOrderRepository()
-    const app = createApp({
-        catalogRepository: createRepository(),
-        authAdapter: createAuthAdapter(),
-        configOrderRepository,
+    let configOrderRepository: TestConfigOrderRepository // テストごとの表示順モック
+    let app: ReturnType<typeof createApp> // テストごとのアプリ
+
+    // 各テスト前に表示順モックを初期化
+    beforeEach(() => {
+        configOrderRepository = new TestConfigOrderRepository()
+        app = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            configOrderRepository,
+        })
     })
 
     it("returns the saved order for the authenticated user", async () => {
@@ -781,11 +805,17 @@ describe("config order API", () => {
 
 // ログイン中ユーザーのアカウント削除API検証
 describe("account API", () => {
-    const accountRepository = new TestAccountRepository()
-    const app = createApp({
-        catalogRepository: createRepository(),
-        authAdapter: createAuthAdapter(),
-        accountRepository,
+    let accountRepository: TestAccountRepository // テストごとのアカウントモック
+    let app: ReturnType<typeof createApp> // テストごとのアプリ
+
+    // 各テスト前にアカウントモックを初期化
+    beforeEach(() => {
+        accountRepository = new TestAccountRepository()
+        app = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            accountRepository,
+        })
     })
 
     it("rejects unauthenticated account deletion", async () => {
@@ -887,11 +917,17 @@ describe("account API", () => {
 
 // ユーザーごとの保存構成API検証
 describe("saved builds API", () => {
-    const savedBuildRepository = new TestSavedBuildRepository()
-    const app = createApp({
-        catalogRepository: createRepository(),
-        authAdapter: createAuthAdapter(),
-        savedBuildRepository,
+    let savedBuildRepository: TestSavedBuildRepository // テストごとの保存構成モック
+    let app: ReturnType<typeof createApp> // テストごとのアプリ
+
+    // 各テスト前に保存構成モックを初期化
+    beforeEach(() => {
+        savedBuildRepository = new TestSavedBuildRepository()
+        app = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            savedBuildRepository,
+        })
     })
     // ログイン済みセッションCookieを持つリクエスト
     const authenticatedRequest = {
@@ -1270,7 +1306,7 @@ describe("saved builds API", () => {
     it("renames a build without replacing its parts", async () => {
         const bindings = createAuthBindings()
         const csrf = await getAuthenticatedCsrfRequest(app, bindings)
-        savedBuildRepository.lastParts = []
+        const originalParts = savedBuildRepository.builds[0]!.parts
         const response = await app.request(
             "/api/builds/11111111-1111-4111-8111-111111111111",
             {
@@ -1292,6 +1328,7 @@ describe("saved builds API", () => {
         expect(await response.json()).toMatchObject({
             name: "名称だけ変更",
             version: 2,
+            parts: originalParts,
         })
         expect(savedBuildRepository.lastParts).toEqual([])
     })
@@ -1334,11 +1371,17 @@ describe("saved builds API", () => {
 
 // 表示名の変更APIと、アカウントID用の鍵の設定確認
 describe("display name API", () => {
-    const accountRepository = new TestAccountRepository()
-    const app = createApp({
-        catalogRepository: createRepository(),
-        authAdapter: createAuthAdapter(),
-        accountRepository,
+    let accountRepository: TestAccountRepository // テストごとのアカウントモック
+    let app: ReturnType<typeof createApp> // テストごとのアプリ
+
+    // 各テスト前にアカウントモックを初期化
+    beforeEach(() => {
+        accountRepository = new TestAccountRepository()
+        app = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            accountRepository,
+        })
     })
 
     // CSRFトークンとCookieを取得し、変更系リクエストに使えるようにする

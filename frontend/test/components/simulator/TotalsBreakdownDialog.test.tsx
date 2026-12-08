@@ -3,15 +3,16 @@ import {afterEach, describe, expect, it, vi} from "vitest"
 import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react"
 
 import {TotalsBreakdownDialog} from "@/components/simulator/TotalsBreakdownDialog"
-import type {
-    TotalsBreakdown,
-    TotalsIncludedItem,
+import {
+    getTotalsBreakdown,
+    type TotalsIncludedItem,
 } from "@/features/simulator/partCompatibility"
+import type {Part} from "@/types/part"
 
-// テストごとに描画したDOMを破棄する
+// テストごとに描画したDOMを破棄
 afterEach(cleanup)
 
-// 内訳の1件分
+// 内訳の1件分を作成（空状態や参考価格nullの個別テスト用）
 function createItem(
     name: string,
     overrides: Partial<TotalsIncludedItem> = {},
@@ -30,32 +31,49 @@ function createItem(
     }
 }
 
-// 表示する内訳
-const breakdown: TotalsBreakdown = {
-    totalPrice: 1200,
-    totalWeight: 1100,
-    basePrice: 1000,
-    baseWeight: 1000,
-    includedItems: [createItem("ハンドル", {
-        quantity: 2,
-        unitWeight: 100,
-        totalWeight: 200,
-        unitPrice: 500,
-        totalPrice: 1000,
-    })],
-    setComponents: [createItem("RD", {isSetComponent: true, categoryKey: "rear_derailleur"})],
-    excludedItems: [createItem("クリート", {categoryKey: null})],
-    referencePrices: [createItem("参考ハンドル", {
-        quantity: 2,
-        unitWeight: 100,
-        totalWeight: 200,
-        unitPrice: 350,
-        totalPrice: 700,
-    })],
+// 実計算関数へ渡す付属品付きフレームパーツ
+const sampleFramePart: Part = {
+    id: 1,
+    name: "フレーム",
+    brandName: "Test",
+    categoryKey: "frame",
+    price: 12000,
+    weight: 1000,
+    blockedCategoryKeys: [],
+    includedItems: [
+        {
+            name: "ハンドル",
+            categoryKey: "handlebar",
+            quantity: 2,
+            weight: 100,
+            price: 350,
+            isSetComponent: false,
+        },
+        {
+            name: "RD",
+            categoryKey: "rear_derailleur",
+            quantity: 1,
+            weight: 100,
+            price: 1000,
+            isSetComponent: true,
+        },
+        {
+            name: "クリート",
+            categoryKey: null,
+            quantity: 1,
+            weight: 100,
+            price: 1000,
+            isSetComponent: false,
+        },
+    ],
 }
 
+// 実コードgetTotalsBreakdownで計算した内訳（合計金額12,000円・完成重量1,200g・参考価格700円）
+const breakdown = getTotalsBreakdown({frame: sampleFramePart})
+
+// 合計金額・完成重量の内訳ダイアログの表示を検証
 describe("TotalsBreakdownDialog", () => {
-    // 合計と各セクションを表示する
+    // 合計と各セクションを表示
     it("合計と内訳のセクションを表示する", () => {
         render(
             <TotalsBreakdownDialog
@@ -74,8 +92,8 @@ describe("TotalsBreakdownDialog", () => {
         expect(screen.getByText("カテゴリーなし付属品（合計対象外）"))
             .toBeTruthy()
         expect(screen.getAllByText("ハンドル").length).toBeGreaterThan(0)
-        // 合計金額・完成重量・パーツ本体の値を表示する
-        expect(screen.getByText("1,100 g")).toBeTruthy()
+        // 完成重量とパーツ本体の値を表示
+        expect(screen.getByText("1,200 g")).toBeTruthy()
         expect(screen.getByText("重量 1,000 g")).toBeTruthy()
         // 重量の内訳に金額は表示しない
         expect(screen.queryByText(/￥/)).toBeNull()
@@ -96,11 +114,11 @@ describe("TotalsBreakdownDialog", () => {
         )
 
         expect(screen.getByText("合計金額の内訳")).toBeTruthy()
-        expect(screen.getByText(/1,200/)).toBeTruthy()
-        expect(screen.getByText("金額 ￥1,000")).toBeTruthy()
+        expect(screen.getByText("￥12,000")).toBeTruthy()
+        expect(screen.getByText("金額 ￥12,000")).toBeTruthy()
         // 金額の内訳に重量は表示しない
         expect(screen.queryByText(/1,000 g/)).toBeNull()
-        // 参考価格は合計と混同しない値で表示する
+        // 参考価格は合計と混同しない値で表示
         expect(screen.getByText(/700/)).toBeTruthy()
         expect(screen.queryByText("合計に加算される付属品")).toBeNull()
         expect(screen.queryByText("セット構成品（セット重量に含む）")).toBeNull()

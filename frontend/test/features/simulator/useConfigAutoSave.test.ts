@@ -17,8 +17,6 @@ import {loadLocalConfigCollection} from "@/lib/simulator-storage"
 
 // 自動保存の待ち時間（ミリ秒）
 const AUTO_SAVE_DELAY_MS = 800
-// ローカル構成の保存キー
-const COLLECTION_STORAGE_KEY = "barakann-config-collection-v2"
 
 // 自動保存テスト用のパーツを生成
 function createPart(id: number, price = 1000, weight = 200): Part {
@@ -74,6 +72,7 @@ describe("useConfigAutoSave（未ログイン時）", () => {
 
     afterEach(() => {
         cleanup()
+        vi.restoreAllMocks()
         vi.useRealTimers()
         window.localStorage.clear()
     })
@@ -224,8 +223,6 @@ describe("useConfigAutoSave（未ログイン時）", () => {
 
         expect(respond).toHaveBeenCalledWith(true)
         expect(setItem).not.toHaveBeenCalled()
-
-        setItem.mockRestore()
     })
 
     // 実行中の保存が失敗した場合は、確定失敗として返す
@@ -297,20 +294,21 @@ describe("useConfigAutoSave（未ログイン時）", () => {
             })
         })
 
-        await act(async () => {
-            vi.advanceTimersByTime(AUTO_SAVE_DELAY_MS)
-            await Promise.resolve()
-        })
-
-        // 1回目の保存内容
-        const saved = window.localStorage.getItem(COLLECTION_STORAGE_KEY)
+        // 1回目の保存が実行され、2回目は二重書き込みされないことを監視
+        const setItem = vi.spyOn(Storage.prototype, "setItem")
 
         await act(async () => {
-            vi.advanceTimersByTime(AUTO_SAVE_DELAY_MS)
-            await Promise.resolve()
+            await vi.advanceTimersByTimeAsync(AUTO_SAVE_DELAY_MS)
         })
 
-        expect(window.localStorage.getItem(COLLECTION_STORAGE_KEY)).toBe(saved)
+        expect(setItem).toHaveBeenCalledTimes(1)
+        setItem.mockClear()
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(AUTO_SAVE_DELAY_MS)
+        })
+
+        expect(setItem).not.toHaveBeenCalled()
     })
 
     // 保存に失敗した内容を、内容が変わるまで自動で再送しない

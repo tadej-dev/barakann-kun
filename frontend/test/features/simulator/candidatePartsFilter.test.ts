@@ -250,11 +250,13 @@ describe("buildSpecFilters", () => {
 describe("collectBrands", () => {
     // 重複と空文字を除き、表示順を安定させる
     it("重複と空を除いてブランドを並べる", () => {
-        // メーカー名が重複するテスト用パーツ
+        // メーカー名が重複・空文字・空白のみのテスト用パーツ
         const parts = [
             createPart({id: 1, brandName: "Shimano"}),
             createPart({id: 2, brandName: "Shimano"}),
             createPart({id: 3, brandName: "SRAM"}),
+            createPart({id: 4, brandName: ""}),
+            createPart({id: 5, brandName: "   "}),
         ]
 
         expect(collectBrands(parts)).toEqual(["Shimano", "SRAM"])

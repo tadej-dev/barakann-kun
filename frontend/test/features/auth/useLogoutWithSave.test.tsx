@@ -21,15 +21,26 @@ vi.mock("@/features/auth/useAuth", () => ({
     }),
 }))
 
-// 自動保存の確定依頼に、指定した結果で応答
+// テスト途中で残ったフラッシュ監視を解除するためのAbortController一覧
+const flushListenerControllers: AbortController[] = []
+
+// 自動保存の確定依頼に指定した結果で応答し、呼び出し回数を記録
 function respondToFlush(ok: boolean) {
-    window.addEventListener(AUTH_LOGOUT_FLUSH_EVENT, (event) => {
+    const controller = new AbortController() // afterEachで確実に解除するための制御子
+    const handler = vi.fn((event: Event) => {
         // 自動保存の確定依頼の内容
         const detail = (event as CustomEvent<LogoutFlushDetail>).detail
 
         detail.handled = true
         detail.respond(ok)
-    }, {once: true})
+    }) // 確定依頼の受信記録
+    flushListenerControllers.push(controller)
+    window.addEventListener(AUTH_LOGOUT_FLUSH_EVENT, handler, {
+        once: true,
+        signal: controller.signal,
+    })
+
+    return handler
 }
 
 // ログアウト保存で取得するAPIを空データで返す
@@ -78,6 +89,10 @@ describe("useLogoutWithSave", () => {
     })
 
     afterEach(() => {
+        // 発火せずに残ったフラッシュイベント監視をすべて解除
+        for (const controller of flushListenerControllers.splice(0)) {
+            controller.abort()
+        }
         cleanup()
         vi.unstubAllGlobals()
     })
@@ -154,7 +169,7 @@ describe("useLogoutWithSave", () => {
 
     // 自動保存を確定できない場合の再試行は、保存からやり直す
     it("確定失敗の再試行は保存からやり直す", async () => {
-        respondToFlush(false)
+        const firstFlush = respondToFlush(false)
         const {result} = renderHook(() => useLogoutWithSave())
 
         act(() => {
@@ -164,13 +179,15 @@ describe("useLogoutWithSave", () => {
         await waitFor(() => {
             expect(result.current.status).toBe("failed")
         })
+        expect(firstFlush).toHaveBeenCalledTimes(1)
         expect(result.current.failureKind).toBe("save")
 
-        respondToFlush(false)
+        const retryFlush = respondToFlush(false)
         await act(async () => {
             await result.current.retry()
         })
 
+        expect(retryFlush).toHaveBeenCalledTimes(1)
         expect(logoutMock).not.toHaveBeenCalled()
     })
 
