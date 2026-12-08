@@ -1,5 +1,9 @@
 import {describe, expect, it} from "vitest"
 
+import {
+    compareParts,
+    isAllowedPositionMismatch,
+} from "../../shared/part-compatibility-core"
 import {findIncompatiblePartPairs} from "../src/db/part-compatibility"
 
 // 保存構成の規格判定に使う最小パーツ（ID・カテゴリー・規格・占有カテゴリー）
@@ -1058,6 +1062,146 @@ describe("保存構成の規格適合チェック", () => {
 
         // 推奨外は警告に留め、保存は許可する
         expect(issues).toEqual([])
+    })
+
+    // コンポセットの変速段数・変速方式・ブレーキマウント・ローター径上限を検証
+    it("コンポセットの変速段数・変速方式・ブレーキマウント・ローター径上限を判定", () => {
+        // 変速段数不一致（12速コンポセット × 11速チェーン）
+        const speedResult = compareParts(
+            part(1, "groupset", {drivetrain_speed: "12"}),
+            "groupset",
+            part(2, "chain", {drivetrain_speed: "11"}),
+            "chain",
+        )
+        expect(speedResult?.status).toBe("incompatible")
+
+        // 変速方式不一致（電動無線コンポセット × 機械式リアディレイラー）
+        const shiftResult = compareParts(
+            part(1, "groupset", {shift_system: "electronic_wireless"}),
+            "groupset",
+            part(2, "rear_derailleur", {shift_system: "mechanical"}),
+            "rear_derailleur",
+        )
+        expect(shiftResult?.status).toBe("incompatible")
+
+        // ブレーキマウント不一致（フラットマウントフレーム × リムブレーキコンポセット）
+        const mountResult = compareParts(
+            part(1, "frame", {brake_mount: "flat_mount"}),
+            "frame",
+            part(2, "groupset", {brake_mount: "rim_direct_mount"}),
+            "groupset",
+        )
+        expect(mountResult?.status).toBe("incompatible")
+
+        // 直付け最大ローター径超過（最大160mmコンポセット × 180mmローター）
+        const rotorResult = compareParts(
+            part(1, "groupset", {max_rotor_diameter_mm: "160"}),
+            "groupset",
+            part(2, "disc_rotor", {rotor_diameter_mm: "180"}),
+            "disc_rotor",
+        )
+        expect(rotorResult?.status).toBe("incompatible")
+
+        // キャリパー非同梱コンポセット（brake_mount未登録）はフレームと未確認にならない
+        const partialGroupsetResult = compareParts(
+            part(1, "frame", {brake_mount: "flat_mount"}),
+            "frame",
+            part(2, "groupset", {drivetrain_speed: "12"}),
+            "groupset",
+        )
+        expect(partialGroupsetResult).toBeNull()
+    })
+
+    // 交換可能な付属コックピット＋標準1-1/8フレームで通常ハンドルが拒否されないことを確認
+    it("cockpit_replaceable=trueかつstandard_1_1_8フレームで非一体型ハンドルを許可", () => {
+        const frame = part(
+            1,
+            "frame",
+            {
+                cockpit_interface: "standard_1_1_8",
+                cockpit_replaceable: "true",
+                cockpit_connection: "either",
+                handlebar_clamp_mm: "31.8",
+            },
+            ["handlebar", "stem"],
+        )
+        const normalHandlebar = part(2, "handlebar", {handlebar_clamp_mm: "31.8"})
+        const result = compareParts(frame, "frame", normalHandlebar, "handlebar")
+
+        // 通常ハンドルはステムとのクランプ径判定へ委ねるためフレーム比較ではnull
+        expect(result).toBeNull()
+    })
+
+    // 浮動小数点誤差（16.1 - 15.6 = 0.5000000000000018）でちょうど0.5mm許容差が適合になることを確認
+    it("許容差境界の浮動小数点誤差で誤って未確認にならない", () => {
+        const lever = part(1, "shift_brake_lever", {control_clamp_mm: "16.1"})
+        const handlebar = part(2, "handlebar", {control_clamp_mm: "15.6"})
+        const equalityResult = compareParts(
+            lever,
+            "shift_brake_lever",
+            handlebar,
+            "handlebar",
+        )
+        expect(equalityResult?.status).toBe("compatible")
+
+        // 範囲ルール下限（16.1 - 0.5 = 15.600000000000001）も浮動小数点誤差で落ちない
+        const wheel = part(3, "wheel", {rim_inner_width_mm: "15.6"})
+        const tire = part(4, "tire", {
+            min_rim_inner_width_mm: "16.1",
+            max_rim_inner_width_mm: "21.0",
+        })
+        const rangeResult = compareParts(wheel, "wheel", tire, "tire")
+        expect(rangeResult?.status).toBe("compatible")
+    })
+
+    // カンマ区切り複数値がコックピット・クランプ径・許容差・非互換ルールで正しく判定されることを確認
+    it("カンマ区切りの複数規格値を各比較ルールで正しく判定", () => {
+        // コックピット規格のカンマ区切り一致
+        const cockpitFrame = part(1, "frame", {cockpit_interface: "fsa_acr"})
+        const multiCockpitStem = part(2, "stem", {
+            cockpit_interface: "standard_1_1_8,fsa_acr",
+        })
+        expect(
+            compareParts(cockpitFrame, "frame", multiCockpitStem, "stem")?.status,
+        ).toBe("compatible")
+
+        // ハンドルクランプ径のカンマ区切り＆数値表記ゆれ一致
+        const handlebar = part(3, "handlebar", {handlebar_clamp_mm: "31.80"})
+        const multiStem = part(4, "stem", {handlebar_clamp_mm: "26.0,31.8"})
+        expect(
+            compareParts(handlebar, "handlebar", multiStem, "stem")?.status,
+        ).toBe("compatible")
+
+        // 許容差つき数値規格のカンマ区切り最小差判定
+        const multiCrank = part(5, "crankset", {chainline_mm: "43.5,45.0"})
+        const fd = part(6, "front_derailleur", {chainline_mm: "46.5"})
+        expect(
+            compareParts(multiCrank, "crankset", fd, "front_derailleur")?.status,
+        ).toBe("compatible")
+
+        // 非互換ルール: フックレスリム × チューブレス併用タイヤは適合（非互換のみなら拒否）
+        const hooklessWheel = part(7, "wheel", {rim_tire_interface: "hookless"})
+        const dualBeadTire = part(8, "tire", {tire_bead: "tube_type,tubeless_ready"})
+        const incompatibleOnlyTire = part(9, "tire", {tire_bead: "tube_type,tubular"})
+        expect(
+            compareParts(hooklessWheel, "wheel", dualBeadTire, "tire"),
+        ).toBeNull()
+        expect(
+            compareParts(hooklessWheel, "wheel", incompatibleOnlyTire, "tire")
+                ?.status,
+        ).toBe("incompatible")
+    })
+
+    // allowed_positionの判定基準がフロント・API・一括診断で一致することを確認
+    it("allowed_positionはfront/rearのみ反対側スロットで不一致にする", () => {
+        expect(isAllowedPositionMismatch("front", "rear")).toBe(true)
+        expect(isAllowedPositionMismatch("rear", "front")).toBe(true)
+        expect(isAllowedPositionMismatch("front", "front")).toBe(false)
+        expect(isAllowedPositionMismatch("front", "single")).toBe(false)
+        expect(isAllowedPositionMismatch("front", null)).toBe(false)
+        // front/rear以外の値は位置制限なしとして扱う
+        expect(isAllowedPositionMismatch("both", "front")).toBe(false)
+        expect(isAllowedPositionMismatch(null, "front")).toBe(false)
     })
 
 })

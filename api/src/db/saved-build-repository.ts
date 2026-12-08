@@ -1,4 +1,7 @@
 import {
+    isAllowedPositionMismatch,
+} from "../../../shared/part-compatibility-core"
+import {
     findIncompatiblePartPairs,
     type CompatibilityPart,
 } from "./part-compatibility"
@@ -157,8 +160,12 @@ export function isMissingSavedBuildSchemaError(error: unknown): boolean {
         return false
     }
 
-    // 保存構成に必要なテーブル・列の不足を検出
-    if (/no such (table|column):\s*(saved_builds|saved_build_parts)/i.test(error.message)) {
+    // 保存構成に必要なテーブル・列の不足を検出（update_token列も含む）
+    if (
+        /no such (table|column):\s*(?:(?:saved_builds|saved_build_parts)(?:\.[a-z_]+)?|update_token)\b/i.test(
+            error.message,
+        )
+    ) {
         return true
     }
 
@@ -330,11 +337,7 @@ export async function loadValidatedPartSnapshots(
         }
 
         // 前後位置の指定がある場合は反対側への保存を防ぐ
-        if (
-            slot.position &&
-            row.allowed_position &&
-            row.allowed_position !== slot.position
-        ) {
+        if (isAllowedPositionMismatch(row.allowed_position, slot.position)) {
             // 前後指定のあるパーツが反対側へ保存されることを防ぐ
             issues.push({
                 slotKey: slot.slotKey,

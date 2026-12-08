@@ -30,24 +30,35 @@ const apiDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HASHED_ACCOUNT_ID = /^[0-9a-f]{64}$/;
 
 // コマンドライン引数を読む
-function parseArgs(argv) {
+export function parseArgs(argv) {
     const options = { remote: false, dryRun: false, persistTo: null };
 
     for (let index = 0; index < argv.length; index += 1) {
         const arg = argv[index];
 
+        // 本番D1を対象にするフラグ
         if (arg === "--remote") {
             options.remote = true;
+        // 更新せず件数だけ確認するフラグ
         } else if (arg === "--dry-run") {
             options.dryRun = true;
+        // 作業用ローカルD1の保存先ディレクトリを指定するオプション
         } else if (arg === "--persist-to") {
-            options.persistTo = argv[index + 1] ?? null;
+            const nextArg = argv[index + 1];
+
+            // 値の欠落や別オプションの誤指定で既定DBを書き換えないようエラーにする
+            if (!nextArg || nextArg.trim() === "" || nextArg.startsWith("-")) {
+                throw new Error("--persist-to にはディレクトリパスを指定してください。");
+            }
+
+            options.persistTo = nextArg;
             index += 1;
         } else {
             throw new Error(`不明な引数です: ${arg}`);
         }
     }
 
+    // 本番と作業用ローカルの同時指定を防ぐ
     if (options.remote && options.persistTo) {
         throw new Error("--remote と --persist-to は同時に指定できません。");
     }
@@ -56,7 +67,7 @@ function parseArgs(argv) {
 }
 
 // wrangler d1 execute の対象(ローカル・作業用ローカル・本番)を指定する引数
-function targetArgs(options) {
+export function targetArgs(options) {
     if (options.remote) {
         return ["--remote"];
     }

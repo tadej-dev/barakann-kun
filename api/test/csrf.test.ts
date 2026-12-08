@@ -182,11 +182,23 @@ describe("isJsonContentType", () => {
         expect(isJsonContentType("Application/JSON; charset=utf-8")).toBe(true)
     })
 
-    // フォーム送信・text/plainはクロスサイトから送信できるため受け付けない
-    it("JSON以外のContent-Typeは受け付けない", () => {
+    // フォーム送信・text/plain・前方一致偽装はクロスサイト防御のため受け付けない
+    it("JSON以外のContent-Typeや前方一致偽装は受け付けない", () => {
         expect(isJsonContentType("application/x-www-form-urlencoded")).toBe(false)
         expect(isJsonContentType("multipart/form-data; boundary=x")).toBe(false)
         expect(isJsonContentType("text/plain")).toBe(false)
+        expect(isJsonContentType("application/json-evil")).toBe(false)
+        expect(isJsonContentType("application/json+patch")).toBe(false)
         expect(isJsonContentType(null)).toBe(false)
+    })
+
+    // CSRF Cookieに余分なパイプ区切り要素が含まれる場合は改ざんとして拒否
+    it("CSRF Cookieに3要素目が付いている場合は拒否", async () => {
+        const validCookie = await createCookieValue(TOKEN, SECRET)
+        const request = createRequest("http://localhost:8787/api/saved-builds", [
+            `authjs.csrf-token=${encodeURIComponent(`${validCookie}|extra`)}`,
+        ])
+
+        expect(await verifyCsrfToken(request, SECRET, TOKEN)).toBe(false)
     })
 })

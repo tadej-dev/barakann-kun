@@ -59,7 +59,10 @@ export async function getUserId(
 // 変更系APIが受け付ける本文のContent-Typeか判定
 // application/json以外(form-urlencoded・multipart/form-data・text/plain)はクロスサイトの<form>から送信できるため受け付けない
 export function isJsonContentType(contentType: string | null): boolean {
-    return contentType?.toLowerCase().startsWith("application/json") ?? false
+    // パラメータ（charset等）を除いたメディアタイプ本体
+    const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase()
+
+    return mediaType === "application/json"
 }
 
 // 本文のCSRFトークンとAuth.jsのCookieを照合
