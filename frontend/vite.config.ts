@@ -11,11 +11,20 @@ export default defineConfig({
 
   // テストのカバレッジ計測設定。画面のロジックがどこまで検証されているかを見る。
   test: {
+    // jsdomテスト終了後のDOM自動清掃を全テストへ適用
+    setupFiles: ["./test/setup.ts"],
     // Playwrightが実行するE2EテストをVitestの対象から外す
     exclude: [...configDefaults.exclude, "test/e2e/**"],
     coverage: {
       provider: "v8",
       reporter: ["text", "text-summary"],
+      // カバレッジ劣化をCIで検知するための最低ライン
+      thresholds: {
+        statements: 80,
+        branches: 72,
+        functions: 80,
+        lines: 80,
+      },
       // アプリのソースだけを対象にし、テストと生成物は除く
       include: ["src/**/*.{ts,tsx}"],
       exclude: [

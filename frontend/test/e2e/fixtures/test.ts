@@ -40,10 +40,18 @@ export const test = base.extend<E2EFixtures>({
     },
     // モックGoogleを使うログイン・ログアウト操作を提供
     auth: async ({ page, header }, use) => {
+        // 非既定プロフィールへ切り替えたかを記録し、テスト終了後に既定へ戻す
+        let switchedProfile = false
+
         // モックGoogleのプロフィールを設定してからログイン
         async function loginWithProfile(
             profile: MockGoogleProfile,
         ): Promise<void> {
+            // 既定以外のプロフィールへ切り替える場合は終了時の復元対象として記録
+            if (profile.sub !== DEFAULT_MOCK_PROFILE.sub) {
+                switchedProfile = true
+            }
+
             // 制御エンドポイントで次回ログインのプロフィールを切り替える
             await setMockGoogleProfile(profile)
             await header.loginButton.click()
@@ -77,7 +85,14 @@ export const test = base.extend<E2EFixtures>({
             },
         }
 
-        await use(auth)
+        try {
+            await use(auth)
+        } finally {
+            // 別プロフィールへ切り替えたテストの失敗時でも後続テストへ影響させない
+            if (switchedProfile) {
+                await setMockGoogleProfile(DEFAULT_MOCK_PROFILE).catch(() => {})
+            }
+        }
     },
 })
 
