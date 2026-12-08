@@ -247,7 +247,7 @@ export function useLogoutWithSave() {
                 return
             }
 
-            setStatus("succeeded")
+            setStatus("idle")
             setFailureKind(null)
         } finally {
             isLogoutActionInFlightRef.current = false

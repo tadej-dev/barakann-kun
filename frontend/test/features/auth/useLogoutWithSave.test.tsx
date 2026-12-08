@@ -191,8 +191,8 @@ describe("useLogoutWithSave", () => {
         expect(logoutMock).not.toHaveBeenCalled()
     })
 
-    // 保存済み後のログアウト再試行が成功したら完了状態へ遷移し、二重実行を防ぐことを確認
-    it("ログアウト再試行の成功で完了状態になり二重実行しない", async () => {
+    // 保存済み後のログアウト再試行が成功したらダイアログを閉じ、二重実行を防ぐことを確認
+    it("ログアウト再試行の成功で待機状態へ戻り二重実行しない", async () => {
         stubFetch()
         respondToFlush(true)
         logoutMock.mockResolvedValueOnce(false)
@@ -227,7 +227,7 @@ describe("useLogoutWithSave", () => {
             await Promise.resolve()
         })
 
-        expect(result.current.status).toBe("succeeded")
+        expect(result.current.status).toBe("idle")
     })
 
     // ログアウトだけの再試行で再び失敗しても、保存済みの表示を保つ
