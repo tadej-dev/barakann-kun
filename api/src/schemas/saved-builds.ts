@@ -3,8 +3,19 @@ import {z} from "zod"
 // 保存構成IDに使うUUID形式
 const savedBuildIdSchema = z.string().uuid()
 
-// 構成名に許可する文字数（前後空白を除いて1〜50文字）
-const savedBuildNameSchema = z.string().trim().min(1).max(50)
+// 構成名に許可する文字数（前後空白を除いて1〜50文字、DBのlength()と同じ文字数基準）
+const savedBuildNameSchema = z
+    .string()
+    .trim()
+    .refine(
+        (value) => {
+            // サロゲートペアを1文字として数えた文字数
+            const length = Array.from(value).length
+
+            return length >= 1 && length <= 50
+        },
+        {message: "構成名は1〜50文字で入力してください"},
+    )
 
 // UI上のパーツスロット名とパーツID
 const savedBuildPartSchema = z.object({

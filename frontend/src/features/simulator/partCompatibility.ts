@@ -5,6 +5,7 @@ import {
     compareParts,
     findCompatibilityIssues,
     getFrameCockpitStatus,
+    isAllowedPositionMismatch,
 } from "../../../../shared/part-compatibility-core"
 import type {
     CompatibilityDetail,
@@ -614,8 +615,7 @@ export function evaluatePartCompatibility(
     // 前輪・後輪専用品を反対側へ登録できないよう止める
     if (
         allowedPosition &&
-        targetSlot.position !== "single" &&
-        allowedPosition !== targetSlot.position
+        isAllowedPositionMismatch(allowedPosition, targetSlot.position)
     ) {
         // 前輪・後輪専用品を反対側へ登録できないよう、候補表示の段階で選択を止める。
         return {

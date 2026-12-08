@@ -78,8 +78,15 @@ export async function verifyCsrfToken(
         // Cookieに保存されたトークン本体とハッシュを分けて検証
         // URLデコードしたCSRF Cookieの値
         const decodedCookieValue = decodeURIComponent(cookieValue)
-        // Cookie内のトークン本体と改ざん検証用ハッシュ
-        const [cookieToken, cookieHash] = decodedCookieValue.split("|")
+        // Cookie内の区切り要素（トークン本体とハッシュの2要素のみ許容）
+        const cookieParts = decodedCookieValue.split("|")
+
+        // 余分なセグメントを含む不正な形式は失敗
+        if (cookieParts.length !== 2) {
+            return false
+        }
+
+        const [cookieToken, cookieHash] = cookieParts
 
         // トークン・ハッシュの欠落やトークン不一致は失敗
         if (!cookieToken || !cookieHash || cookieToken !== requestToken) {

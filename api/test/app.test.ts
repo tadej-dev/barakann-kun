@@ -879,9 +879,44 @@ describe("account API", () => {
 
         expect(response.status).toBe(204)
         expect(accountRepository.lastUserId).toBe("user-1")
-        expect(response.headers.get("set-cookie")).toContain(
-            "authjs.session-token=",
+        const setCookies = response.headers.getSetCookie()
+        // HTTP時はHttpOnly付きの接頭辞なしCookieのみ削除し、__Host-/__Secure-をSecureなしで出さない
+        expect(setCookies).toEqual([
+            "authjs.session-token=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax",
+        ])
+    })
+
+    // HTTPS時のアカウント削除でHttpOnlyかつSecure付きで3種のセッションCookieを削除することを確認
+    it("emits HttpOnly and Secure session clear cookies on HTTPS account deletion", async () => {
+        const csrfResponse = await app.request(
+            "https://example.com/api/auth/csrf",
+            {},
+            {...createAuthBindings(), AUTH_URL: "https://example.com/api/auth"},
         )
+        const csrfPayload = await csrfResponse.json() as {csrfToken: string}
+        const csrfCookie = csrfResponse.headers.get("set-cookie")
+            ?.split(";", 1)[0] ?? ""
+
+        const response = await app.request(
+            "https://example.com/api/account",
+            {
+                method: "DELETE",
+                headers: {
+                    "content-type": "application/json",
+                    cookie: `${csrfCookie}; __Secure-authjs.session-token=test-session-token`,
+                },
+                body: JSON.stringify({csrfToken: csrfPayload.csrfToken}),
+            },
+            {...createAuthBindings(), AUTH_URL: "https://example.com/api/auth"},
+        )
+
+        expect(response.status).toBe(204)
+        const setCookies = response.headers.getSetCookie()
+        expect(setCookies).toEqual([
+            "authjs.session-token=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax; Secure",
+            "__Host-authjs.session-token=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax; Secure",
+            "__Secure-authjs.session-token=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax; Secure",
+        ])
     })
 
     it("returns 404 when the authenticated account no longer exists", async () => {
@@ -1551,5 +1586,125 @@ describe("saved builds API invalid slots", () => {
                 partIds: [10],
             },
         })
+    })
+
+    // Open Redirect攻撃パターン（プロトコル相対URL・バックスラッシュ）が安全にフォールバックされることを確認
+    it.each([
+        "//evil.example/phish",
+        "/\\evil.example/phish",
+        "javascript:alert(1)",
+    ])("Open Redirect候補のcallbackUrl(%s)をルートへフォールバック", async (maliciousUrl) => {
+        const securityApp = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            savedBuildRepository: new TestSavedBuildRepository(),
+            accountRepository: new TestAccountRepository(),
+            configOrderRepository: new TestConfigOrderRepository(),
+        })
+        const response = await securityApp.request(
+            `/api/auth/google?callbackUrl=${encodeURIComponent(maliciousUrl)}`,
+            {},
+            createAuthBindings(),
+        )
+
+        expect(response.status).toBe(302)
+        const location = response.headers.get("location") ?? ""
+        expect(location).not.toContain("evil.example")
+        expect(location).not.toContain("javascript:")
+        expect(location).toContain("callbackUrl=%2F")
+    })
+
+    // 変更系ルートでapplication/json-evilや壊れたJSONを拒否することを確認
+    it("application/json-evilと壊れたJSON本文を拒否", async () => {
+        const securityApp = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            savedBuildRepository: new TestSavedBuildRepository(),
+            accountRepository: new TestAccountRepository(),
+            configOrderRepository: new TestConfigOrderRepository(),
+        })
+        const bindings = createAuthBindings()
+        const csrf = await getAuthenticatedCsrfRequest(securityApp, bindings)
+
+        // Content-Type前方一致偽装はCSRF検証で403拒否
+        const evilContentTypeResponse = await securityApp.request(
+            "/api/account",
+            {
+                method: "PATCH",
+                headers: {
+                    "content-type": "application/json-evil",
+                    cookie: csrf.cookie,
+                },
+                body: JSON.stringify({
+                    displayName: "テスト",
+                    csrfToken: csrf.csrfToken,
+                }),
+            },
+            bindings,
+        )
+        expect(evilContentTypeResponse.status).toBe(403)
+
+        // 構文エラーのJSON本文はCSRFトークンを取り出せず403拒否
+        const brokenJsonResponse = await securityApp.request(
+            "/api/account",
+            {
+                method: "PATCH",
+                headers: {
+                    "content-type": "application/json",
+                    cookie: csrf.cookie,
+                },
+                body: "{broken-json",
+            },
+            bindings,
+        )
+        expect(brokenJsonResponse.status).toBe(403)
+    })
+
+    // 不正UUID・存在しないIDをrename/deleteルートで正しく返すことを確認
+    it("saved-buildsのrenameとdeleteで400・404を正しく返す", async () => {
+        const securityApp = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            savedBuildRepository: new TestSavedBuildRepository(),
+            accountRepository: new TestAccountRepository(),
+            configOrderRepository: new TestConfigOrderRepository(),
+        })
+        const bindings = createAuthBindings()
+        const csrf = await getAuthenticatedCsrfRequest(securityApp, bindings)
+        const headers = {
+            "content-type": "application/json",
+            cookie: csrf.cookie,
+        }
+
+        // 不正UUIDは400
+        const badIdResponse = await securityApp.request(
+            "/api/builds/not-a-uuid",
+            {
+                method: "PATCH",
+                headers,
+                body: JSON.stringify({
+                    name: "新名称",
+                    version: 1,
+                    csrfToken: csrf.csrfToken,
+                }),
+            },
+            bindings,
+        )
+        expect(badIdResponse.status).toBe(400)
+
+        // 存在しない構成の削除は404
+        const notFoundDeleteResponse = await securityApp.request(
+            "/api/builds/99999999-9999-4999-8999-999999999999",
+            {
+                method: "DELETE",
+                headers,
+                body: JSON.stringify({
+                    version: 1,
+                    csrfToken: csrf.csrfToken,
+                }),
+            },
+            bindings,
+        )
+        expect(notFoundDeleteResponse.status).toBe(404)
     })
 })

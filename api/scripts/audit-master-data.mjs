@@ -339,10 +339,12 @@ export const CATEGORY_SPEC_KEYS = new Map([
     [
         "groupset",
         new Set([
+            "brake_mount",
             "chainring_count",
             "crank_spindle",
             "drivetrain_speed",
             "freehub_body",
+            "max_rotor_diameter_mm",
             "pad_family",
             "shift_system",
         ]),

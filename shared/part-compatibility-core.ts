@@ -138,6 +138,7 @@ const DRIVETRAIN_SPEED_CATEGORIES = [
     "crankset",
     "cassette",
     "chain",
+    "groupset",
 ] as const
 
 // 変速方式(機械式・電動有線・電動無線)をそろえる必要があるカテゴリー
@@ -146,6 +147,7 @@ const SHIFT_SYSTEM_CATEGORIES = [
     "shift_brake_lever",
     "front_derailleur",
     "rear_derailleur",
+    "groupset",
 ] as const
 
 // チェーンリング枚数(1x/2x/3x)をそろえる必要があるカテゴリー
@@ -273,6 +275,16 @@ export const EQUALITY_RULES: EqualityRule[] = [
         protectedCategory: "frame",
         protectedCategoryLabel: "フレーム",
     },
+    // コンポセット同梱のブレーキキャリパーとフレームのブレーキマウントを比較
+    {
+        categories: ["frame", "groupset"],
+        specificationKey: "brake_mount",
+        label: "ブレーキマウント",
+        protectedCategory: "frame",
+        protectedCategoryLabel: "フレーム",
+        // キャリパー非同梱セットでの未確認増加を防ぐ
+        missingBehavior: "ignore",
+    },
     // コンポセットは構成品(クランク・カセット・キャリパー)の規格をセット本体に持たせて判定
     // 構成品のカテゴリーはセットが占有するため、単体パーツとの組み合わせはボトムブラケット・ホイール・ブレーキパッドの3つだけになる
     {categories: ["groupset", "bottom_bracket"], specificationKey: "crank_spindle", label: "クランク軸規格"},
@@ -378,6 +390,18 @@ const LIMIT_RULES: LimitRule[] = [
         unit: "mm",
         note: "アダプター無し",
     },
+    // コンポセット同梱のブレーキキャリパーとローター径の上限を比較
+    {
+        categories: ["groupset", "disc_rotor"],
+        limitCategory: "groupset",
+        limitSpecificationKey: "max_rotor_diameter_mm",
+        actualSpecificationKey: "rotor_diameter_mm",
+        label: "直付け対応ローター径",
+        unit: "mm",
+        note: "アダプター無し",
+        // キャリパー非同梱セットでの未確認増加を防ぐ
+        missingBehavior: "ignore",
+    },
     // フレームのシートチューブ長は任意の規格で、登録があるフレームだけ比較する
     // ポストの最小挿入長がシートチューブ長を超えると、十分に差し込めない
     {
@@ -437,6 +461,9 @@ const INCOMPATIBILITY_RULES: IncompatibilityRule[] = [
 
 // 標準コックピットの規格値
 export const STANDARD_COCKPIT_INTERFACE = "standard_1_1_8"
+
+// 浮動小数点の丸め誤差（例: 16.1 - 15.6 = 0.5000000000000018）を吸収する微小値
+const FLOAT_TOLERANCE_EPSILON = 1e-9
 
 // 丸型1-1/8コラムのオープン規格。標準コックピットの装着可否を分岐させるために使う
 const ROUND_STEERER_OPEN_COCKPIT_INTERFACES: readonly string[] = [
@@ -740,6 +767,35 @@ export function blocksCategory(
     )
 }
 
+// 交換可能な付属コックピットを含め、接続規格に基づく実効コックピット対応を判定
+function getEffectiveCockpitStatus(
+    frame: CompatibilityInput,
+): FrameCockpitStatus | null {
+    const frameStatus = getFrameCockpitStatus(frame)
+
+    // 付属コックピット以外または交換不可フレームは元の判定結果をそのまま返す
+    if (frameStatus !== "included" || !allowsCockpitReplacement(frame)) {
+        return frameStatus
+    }
+
+    const cockpitInterface = getSpecification(frame, "cockpit_interface")
+
+    // 交換可フレームで接続規格が未登録
+    if (!cockpitInterface) {
+        return "unknown"
+    }
+
+    // 標準1-1/8規格の交換可フレームは標準コックピット扱いで判定
+    if (cockpitInterface === STANDARD_COCKPIT_INTERFACE) {
+        return "standard"
+    }
+
+    // サードパーティ製コックピットが装着できるオープン規格か判定
+    return OPEN_COCKPIT_INTERFACES.has(cockpitInterface)
+        ? "open"
+        : "dedicated"
+}
+
 // フレームとコックピットの接続規格を比較
 function compareCockpitInterface(
     frame: CompatibilityInput,
@@ -755,8 +811,11 @@ function compareCockpitInterface(
         }
     }
 
+    // 交換可フレームは接続規格ベースの実効ステータスで判定
+    const effectiveStatus = getEffectiveCockpitStatus(frame)
+
     // フレームのコックピット規格が未確認
-    if (frameStatus === "unknown") {
+    if (effectiveStatus === "unknown") {
         return {
             status: "unknown",
             reasons: ["フレームのコックピット規格が未確認です"],
@@ -776,12 +835,11 @@ function compareCockpitInterface(
 
     // 相手の接続規格が未登録
     if (!connectedInterface) {
-        // 専用品(D字オープン規格・付属コックピットを含む)は規格不明の候補へ逃がさず、
+        // 専用品(D字オープン規格・専用コックピット)は規格不明の候補へ逃がさず、
         // 適合が確認できた製品だけを選択可能にする
         const requiresInterfaceMatch =
-            frameStatus === "dedicated" ||
-            frameStatus === "included" ||
-            (frameStatus === "open" && !acceptsStandardCockpit(frame))
+            effectiveStatus === "dedicated" ||
+            (effectiveStatus === "open" && !acceptsStandardCockpit(frame))
 
         // 専用コックピットが要求されるフレームでは非互換
         if (requiresInterfaceMatch) {
@@ -796,12 +854,12 @@ function compareCockpitInterface(
         return null
     }
 
-    // フレームと相手の接続規格が不一致
-    if (frameInterface !== connectedInterface) {
+    // フレームと相手の接続規格が不一致（カンマ区切りの複数規格に対応）
+    if (!frameInterface || !specificationValuesMatch(frameInterface, connectedInterface)) {
         // 丸型コラムのオープン規格は、標準1-1/8のコックピットも装着できる
         if (
             acceptsStandardCockpit(frame) &&
-            connectedInterface === STANDARD_COCKPIT_INTERFACE
+            splitSpecificationValues(connectedInterface).includes(STANDARD_COCKPIT_INTERFACE)
         ) {
             return {
                 status: "compatible",
@@ -821,7 +879,7 @@ function compareCockpitInterface(
     }
 }
 
-// ハンドルとステムのクランプ径を比較
+// ハンドルとステムのクランプ径を比較（カンマ区切りの複数径と数値表記ゆれに対応）
 function compareHandlebarClamp(
     firstPart: CompatibilityInput,
     secondPart: CompatibilityInput,
@@ -837,7 +895,17 @@ function compareHandlebarClamp(
         }
     }
 
-    return firstClamp === secondClamp
+    // 数値表記ゆれ（31.8と31.80）を吸収しつつカンマ区切り複数値を比較
+    const firstValues = splitSpecificationValues(firstClamp).map(
+        (value) => normalizeNumericSpecificationValue(value) ?? value,
+    )
+    const secondValues = splitSpecificationValues(secondClamp).map(
+        (value) => normalizeNumericSpecificationValue(value) ?? value,
+    )
+    // クランプ径が1つでも一致するか
+    const matched = firstValues.some((value) => secondValues.includes(value))
+
+    return matched
         ? {
             status: "compatible",
             reasons: ["ハンドルクランプ径が適合します"],
@@ -862,6 +930,7 @@ function compareCockpitParts(
         const frame = candidateCategory === "frame" ? candidate : selectedPart
         const handlebar = candidateCategory === "handlebar" ? candidate : selectedPart
         const frameStatus = getFrameCockpitStatus(frame)
+        const effectiveStatus = getEffectiveCockpitStatus(frame)
         const cockpitConnection = getSpecification(frame, "cockpit_connection")
 
         // 専用ステムを占有し、ステム式を受け付けないフレームだけ一体型ハンドルを拒否する
@@ -877,8 +946,11 @@ function compareCockpitParts(
             }
         }
 
-        // コックピット付属フレームや規格未確認フレームは、ハンドル側の規格値で比較
-        if (frameStatus === "included" || frameStatus === "unknown") {
+        // 交換不可のコックピット付属フレームや規格未確認フレームは、接続規格判定へ委ねる
+        if (
+            (frameStatus === "included" && !allowsCockpitReplacement(frame)) ||
+            effectiveStatus === "unknown"
+        ) {
             return compareCockpitInterface(frame, handlebar)
         }
 
@@ -891,8 +963,8 @@ function compareCockpitParts(
             )
         }
 
-        // フレームに専用ステムが付属する車種では、専用ステムへ通常ハンドルをクランプ径で組み付ける
-        if ((frame.blockedCategoryKeys ?? []).includes("stem")) {
+        // 交換不可の専用ステムが付属する車種では、専用ステムへ通常ハンドルをクランプ径で組み付ける
+        if (blocksCategory(frame, "stem")) {
             return compareHandlebarClamp(frame, handlebar)
         }
 
@@ -906,13 +978,13 @@ function compareCockpitParts(
 
         // 専用フォーク(cockpit_interfaceが専用規格)のフレームは、ステムもハンドルも専用規格を要求
         // 通常ハンドルをスルーせず、フォーク規格と一致するハンドルだけを許可
-        if (frameStatus === "dedicated") {
+        if (effectiveStatus === "dedicated") {
             return compareCockpitInterface(frame, handlebar)
         }
 
         // D字コラムのオープン規格も、規格一致する専用ハンドルだけを許可
         // 丸型コラムのオープン規格は標準ハンドルを装着できるため、下のnullへ流してステム径で判定
-        if (frameStatus === "open" && !acceptsStandardCockpit(frame)) {
+        if (effectiveStatus === "open" && !acceptsStandardCockpit(frame)) {
             return compareCockpitInterface(frame, handlebar)
         }
 
@@ -1154,14 +1226,19 @@ function compareByEqualityRule(
         }
     }
 
-    // 許容差つきの数値規格（チェーンラインなど）
+    // 許容差つきの数値規格（チェーンラインなど、カンマ区切りの複数値に対応）
     if (rule.toleranceMm !== undefined) {
-        // 両側の数値
-        const firstNumber = Number(candidateValue)
-        const secondNumber = Number(selectedValue)
+        // 両側の数値一覧（カンマ区切りを展開して数値化）
+        const firstNumbers = splitSpecificationValues(candidateValue).map(Number)
+        const secondNumbers = splitSpecificationValues(selectedValue).map(Number)
 
-        // 数値でない場合は未確認として扱う
-        if (!Number.isFinite(firstNumber) || !Number.isFinite(secondNumber)) {
+        // 空や非数値が含まれる場合は未確認として扱う
+        if (
+            firstNumbers.length === 0 ||
+            secondNumbers.length === 0 ||
+            firstNumbers.some((value) => !Number.isFinite(value)) ||
+            secondNumbers.some((value) => !Number.isFinite(value))
+        ) {
             return {
                 status: "unknown",
                 reasons: [`${rule.label}が未確認です`],
@@ -1169,19 +1246,33 @@ function compareByEqualityRule(
             }
         }
 
-        // 差が許容範囲内なら適合
-        if (Math.abs(firstNumber - secondNumber) <= rule.toleranceMm) {
+        // 複数値の中で最も近い組み合わせの差（mm）
+        let minDifference = Number.POSITIVE_INFINITY
+
+        for (const firstNumber of firstNumbers) {
+            for (const secondNumber of secondNumbers) {
+                const diff = Math.abs(firstNumber - secondNumber)
+
+                // より近い組み合わせが見つかれば最小差を更新
+                if (diff < minDifference) {
+                    minDifference = diff
+                }
+            }
+        }
+
+        // 差が許容範囲内なら適合（浮動小数点の丸め誤差を微小値で吸収）
+        if (minDifference <= rule.toleranceMm + FLOAT_TOLERANCE_EPSILON) {
             return {
                 status: "compatible",
                 reasons: [
-                    `${rule.label}が適合します（差${Math.abs(firstNumber - secondNumber).toFixed(1)}mm）`,
+                    `${rule.label}が適合します（差${minDifference.toFixed(1)}mm）`,
                 ],
                 details: createDetails("compatible"),
             }
         }
 
         // 差が大きい場合の表示名
-        const difference = Math.abs(firstNumber - secondNumber).toFixed(1)
+        const difference = minDifference.toFixed(1)
         // 許容差を超えた差を非互換として扱うか
         const beyondIsIncompatible = rule.beyondToleranceStatus === "incompatible"
 
@@ -1742,9 +1833,9 @@ function compareByRangeRule(
         )
     // 許容する差（未指定・除外条件に該当する場合は0mm）
     const tolerance = excludesTolerance ? 0 : (rule.toleranceMm ?? 0)
-    // 許容差を含めた下限・上限
-    const allowedMin = minValue - tolerance
-    const allowedMax = maxValue + tolerance
+    // 許容差を含めた下限・上限（浮動小数点の丸め誤差を微小値で吸収）
+    const allowedMin = minValue - tolerance - FLOAT_TOLERANCE_EPSILON
+    const allowedMax = maxValue + tolerance + FLOAT_TOLERANCE_EPSILON
 
     // 許容差を超えて対応範囲の外
     // 推奨範囲は目安で、実使用できる場合があるため非互換にはしない
@@ -1767,8 +1858,11 @@ function compareByRangeRule(
         }
     }
 
-    // 対応範囲の外だが許容差の内側
-    if (actualValue < minValue || actualValue > maxValue) {
+    // 対応範囲の外だが許容差の内側（浮動小数点の丸め誤差を微小値で吸収）
+    if (
+        actualValue < minValue - FLOAT_TOLERANCE_EPSILON ||
+        actualValue > maxValue + FLOAT_TOLERANCE_EPSILON
+    ) {
         return {
             status: "compatible",
             reasons: [
@@ -1847,12 +1941,25 @@ function compareByIncompatibilityRule(
         }
     }
 
-    // 非互換になる値の組み合わせ（2つ目の規格はカンマ区切りで複数指定できる）
-    if (
-        firstValueText === rule.firstValue &&
-        rule.secondValue.split(",").map((value) => value.trim())
-            .includes(secondValueText)
-    ) {
+    // 両側のカンマ区切り複数値を展開して、全組み合わせが非互換に該当するか判定
+    const firstValues = splitSpecificationValues(firstValueText)
+    const secondValues = splitSpecificationValues(secondValueText)
+    const ruleFirstValues = splitSpecificationValues(rule.firstValue)
+    const ruleSecondValues = splitSpecificationValues(rule.secondValue)
+    // 適合可能な組み合わせが1つも残らない場合だけ非互換にする
+    const allPairsIncompatible =
+        firstValues.length > 0 &&
+        secondValues.length > 0 &&
+        firstValues.every((firstValue) =>
+            secondValues.every(
+                (secondValue) =>
+                    ruleFirstValues.includes(firstValue) &&
+                    ruleSecondValues.includes(secondValue),
+            ),
+        )
+
+    // 非互換になる値の組み合わせしか取れない場合
+    if (allPairsIncompatible) {
         return {
             status: "incompatible",
             reasons: [rule.reason],
@@ -2212,6 +2319,32 @@ function categoryKeyFromSlotKey(slotKey: string) {
         : slotKey.slice(0, separatorIndex)
 }
 
+// 前輪専用・後輪専用の有効な対応位置か判定
+export function isRestrictedAllowedPosition(
+    allowedPosition: string | null | undefined,
+): allowedPosition is "front" | "rear" {
+    return allowedPosition === "front" || allowedPosition === "rear"
+}
+
+// 対応位置(allowed_position)とスロット位置が食い違うか判定
+// フロント選択・API保存・一括診断で同じ基準を使うために共通化
+export function isAllowedPositionMismatch(
+    allowedPosition: string | null | undefined,
+    slotPosition: string | null | undefined,
+): boolean {
+    // 前輪専用・後輪専用以外の値は位置制限なしとして扱う
+    if (!isRestrictedAllowedPosition(allowedPosition)) {
+        return false
+    }
+
+    // 前後位置を持たない単一枠は位置の食い違いを判定しない
+    if (slotPosition !== "front" && slotPosition !== "rear") {
+        return false
+    }
+
+    return allowedPosition !== slotPosition
+}
+
 // 対応位置(allowed_position)とスロット位置の食い違い理由を返す
 // 前輪・後輪専用パーツを反対側へ置けないようにするため、単一枠は判定しない
 function findPositionMismatchReason(
@@ -2219,16 +2352,10 @@ function findPositionMismatchReason(
     part: CompatibilityInput,
 ): string | null {
     const allowedPosition = getSpecification(part, "allowed_position")
-
-    // 前輪専用・後輪専用の規格が無ければ位置の判定をしない
-    if (allowedPosition !== "front" && allowedPosition !== "rear") {
-        return null
-    }
-
     const slotPosition = partPositionFromSlotKey(slotKey)
 
-    // 前後位置の無い単一枠は、専用品の対応位置と食い違うとは限らない
-    if (slotPosition === "single" || slotPosition === allowedPosition) {
+    // 前輪専用・後輪専用の食い違いが無ければ判定しない
+    if (!isAllowedPositionMismatch(allowedPosition, slotPosition)) {
         return null
     }
 

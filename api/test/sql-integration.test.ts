@@ -2,9 +2,15 @@ import {readFileSync} from "node:fs"
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
 
+import {createD1AuthAdapter} from "../src/auth/d1-auth-adapter"
 import {D1ConfigOrderRepository} from "../src/db/config-order-repository"
+import {D1AccountRepository} from "../src/db/d1-account-repository"
+import {D1CatalogRepository} from "../src/db/d1-catalog-repository"
 import {D1SavedBuildRepository} from "../src/db/d1-saved-build-repository"
-import {SavedBuildLimitExceededError} from "../src/db/saved-build-repository"
+import {
+    SavedBuildLimitExceededError,
+    isMissingSavedBuildSchemaError,
+} from "../src/db/saved-build-repository"
 import {applyMigrations, createSqliteD1} from "./support/sqlite-d1"
 
 // テストで使うログイン済みユーザーのID
@@ -457,5 +463,186 @@ describe("SQL結合テスト", () => {
             .get() as {count: number}
 
         expect(violations.count).toBe(0)
+    })
+
+    // 別ユーザーの保存構成・表示順・アカウントを閲覧・更新・削除できないことを実SQLiteで検証
+    it("別ユーザー間のデータ分離が保存構成・表示順・アカウント削除で保たれる", async () => {
+        const otherUserId = "user-other"
+        const now = "2026-01-01T00:00:00.000Z"
+        context.sqlite.prepare(
+            `INSERT INTO users (id, display_name, created_at, updated_at)
+             VALUES (?, ?, ?, ?)`,
+        ).run(otherUserId, "別ユーザー", now, now)
+
+        const buildRepository = new D1SavedBuildRepository(context.database)
+        const orderRepository = new D1ConfigOrderRepository(context.database)
+        const accountRepository = new D1AccountRepository(context.database)
+        const frameId = seedFramePart(context.sqlite)
+
+        const created = await buildRepository.create(USER_ID, "本人構成", [
+            {slotKey: "frame", partId: frameId},
+        ])
+        const otherBuild = await buildRepository.create(otherUserId, "他者構成", [
+            {slotKey: "frame", partId: frameId},
+        ])
+        await orderRepository.save(USER_ID, [`config:${created.id}`])
+        await orderRepository.save(otherUserId, [`config:${otherBuild.id}`])
+
+        // 別ユーザーの構成IDを表示順へ保存しようとすると拒否される
+        await expect(
+            orderRepository.save(otherUserId, [`config:${created.id}`]),
+        ).rejects.toThrow()
+
+        // 別ユーザーは本人の保存構成を取得・更新・名称変更・削除できない
+        expect(await buildRepository.findById(otherUserId, created.id)).toBeNull()
+        const otherBuilds = await buildRepository.listAll(otherUserId)
+        expect(otherBuilds.map((item) => item.id)).toEqual([otherBuild.id])
+        expect(
+            await buildRepository.update(otherUserId, created.id, created.version, "改ざん", []),
+        ).toEqual({kind: "not_found"})
+        expect(
+            await buildRepository.rename(otherUserId, created.id, created.version, "改ざん"),
+        ).toEqual({kind: "not_found"})
+        expect(
+            await buildRepository.delete(otherUserId, created.id, created.version),
+        ).toEqual({kind: "not_found"})
+
+        // 本人の表示名変更と別ユーザー削除が互いに影響しない
+        expect(
+            await accountRepository.updateDisplayName(USER_ID, "更新後の名前"),
+        ).toEqual({kind: "updated", displayName: "更新後の名前"})
+        expect(await accountRepository.deleteUser(otherUserId)).toEqual({
+            kind: "deleted",
+        })
+
+        // 本人の構成・表示順・ユーザー行はすべて残っている
+        expect(await buildRepository.findById(USER_ID, created.id)).not.toBeNull()
+        expect(await orderRepository.list(USER_ID)).toEqual([
+            `config:${created.id}`,
+        ])
+        expect(await orderRepository.list(otherUserId)).toEqual([])
+        expect(
+            await accountRepository.updateDisplayName(otherUserId, "存在しない"),
+        ).toEqual({kind: "not_found"})
+    })
+
+    // D1CatalogRepositoryが実SQLiteからカテゴリー順・規格・付属品・占有カテゴリーを復元することを検証
+    it("D1CatalogRepositoryがカテゴリー・パーツ・関連テーブルを正しく取得", async () => {
+        const now = "2026-01-01T00:00:00.000Z"
+        const frameId = seedFramePart(context.sqlite)
+        context.sqlite.prepare(
+            "INSERT OR IGNORE INTO categories (key, display_name, sort_order) VALUES ('stem', 'ステム', 20)",
+        ).run()
+        const stemCategory = context.sqlite.prepare(
+            "SELECT id FROM categories WHERE key = 'stem'",
+        ).get() as {id: number}
+
+        context.sqlite.prepare(
+            `INSERT INTO part_specifications (part_id, spec_key, spec_value, created_at, updated_at)
+             VALUES (?, 'bb_standard', 'bsa', ?, ?)`,
+        ).run(frameId, now, now)
+        context.sqlite.prepare(
+            `INSERT INTO part_included_items (part_id, item_name, quantity, included_category_id, weight, price, is_set_component, created_at, updated_at)
+             VALUES (?, '専用ステム', 1, ?, 150, 0, 1, ?, ?)`,
+        ).run(frameId, stemCategory.id, now, now)
+        context.sqlite.prepare(
+            `INSERT INTO part_blocked_categories (part_id, category_id)
+             VALUES (?, ?)`,
+        ).run(frameId, stemCategory.id)
+
+        const catalog = new D1CatalogRepository(context.database)
+        const categories = await catalog.findCategories()
+        expect(categories.some((category) => category.key === "frame")).toBe(true)
+
+        const frames = await catalog.findPartsByCategory("frame")
+        const loaded = frames.find((item) => item.id === frameId)
+        expect(loaded?.specifications?.bb_standard).toBe("bsa")
+        expect(loaded?.blockedCategoryKeys).toContain("stem")
+        expect(loaded?.includedItems).toEqual([
+            {
+                name: "専用ステム",
+                quantity: 1,
+                categoryKey: "stem",
+                weight: 150,
+                price: 0,
+                isSetComponent: true,
+            },
+        ])
+
+        expect(await catalog.findPartsByIds([])).toEqual([])
+        const byIds = await catalog.findPartsByIds([frameId, 9999999])
+        expect(byIds.map((item) => item.id)).toEqual([frameId])
+    })
+
+    // createD1AuthAdapterのユーザー・セッション・平文アカウントID自動ハッシュ移行を実SQLiteで検証
+    it("createD1AuthAdapterがセッション管理と平文アカウントIDのハッシュ移行を実行", async () => {
+        const hashSecret = "test-account-id-hash-secret-32-chars!!"
+        const adapter = createD1AuthAdapter(context.database, hashSecret)
+        const createdUser = await adapter.createUser!({
+            id: "",
+            email: "unused@example.com",
+            emailVerified: null,
+            name: "Google Name",
+            image: "https://example.com/avatar.png",
+        })
+
+        // 個人情報は保存せず仮の表示名になる
+        expect(createdUser.name).toBe("ユーザー")
+        expect(createdUser.email).toBe("")
+
+        // 旧形式の平文provider_account_idを直接登録し、取得時にハッシュへ移行されることを確認
+        const accountCreatedAt = "2026-01-01T00:00:00.000Z"
+        context.sqlite.prepare(
+            `INSERT INTO auth_accounts (user_id, provider, provider_account_id, created_at, updated_at)
+             VALUES (?, 'google', 'plain-google-sub-123', ?, ?)`,
+        ).run(createdUser.id, accountCreatedAt, accountCreatedAt)
+
+        const foundByAccount = await adapter.getUserByAccount!({
+            provider: "google",
+            providerAccountId: "plain-google-sub-123",
+        })
+        expect(foundByAccount?.id).toBe(createdUser.id)
+
+        const storedAccount = context.sqlite.prepare(
+            "SELECT provider_account_id FROM auth_accounts WHERE user_id = ?",
+        ).get(createdUser.id) as {provider_account_id: string}
+        expect(storedAccount.provider_account_id).toMatch(/^[0-9a-f]{64}$/)
+
+        // セッションの作成・取得・更新・削除
+        const expires = new Date("2027-01-01T00:00:00.000Z")
+        await adapter.createSession!({
+            sessionToken: "raw-session-token",
+            userId: createdUser.id,
+            expires,
+        })
+        const sessionAndUser = await adapter.getSessionAndUser!("raw-session-token")
+        expect(sessionAndUser?.user.id).toBe(createdUser.id)
+
+        const extended = new Date("2027-02-01T00:00:00.000Z")
+        const updatedSession = await adapter.updateSession!({
+            sessionToken: "raw-session-token",
+            expires: extended,
+        })
+        expect(updatedSession?.expires.toISOString()).toBe(extended.toISOString())
+
+        await adapter.deleteSession!("raw-session-token")
+        expect(await adapter.getSessionAndUser!("raw-session-token")).toBeNull()
+    })
+
+    // isMissingSavedBuildSchemaErrorが0069のupdate_token列不足も検知できることを確認
+    it("isMissingSavedBuildSchemaErrorがupdate_token列不足を直接・cause経由ともに検知", () => {
+        expect(
+            isMissingSavedBuildSchemaError(new Error("no such column: update_token")),
+        ).toBe(true)
+        expect(
+            isMissingSavedBuildSchemaError(
+                new Error("D1_ERROR", {
+                    cause: new Error("SQLITE_ERROR: no such column: saved_builds.update_token"),
+                }),
+            ),
+        ).toBe(true)
+        expect(
+            isMissingSavedBuildSchemaError(new Error("no such column: unrelated_column")),
+        ).toBe(false)
     })
 })

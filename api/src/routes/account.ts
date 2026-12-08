@@ -45,23 +45,36 @@ function invalidDisplayName(context: AccountContext) {
     )
 }
 
+// リクエストURLがHTTPS配信か判定
+function isHttpsRequest(url: string): boolean {
+    try {
+        return new URL(url).protocol === "https:"
+    } catch {
+        // URL形式が不正な場合は安全側としてHTTP扱い
+        return false
+    }
+}
+
 // Auth.jsのセッションCookieを削除し、削除後に古いCookieを使い続けないようにする
 function clearSessionCookies(context: AccountContext) {
-    // HTTPS配信時だけCookieへSecure属性を付けるための判定フラグ
-    const secure = context.req.url.startsWith("https:")
-    // セッションCookieの削除候補名（接頭辞なし・__Host-・__Secure-）
-    const cookieNames = [
-        "authjs.session-token",
-        "__Host-authjs.session-token",
-        "__Secure-authjs.session-token",
-    ]
+    // HTTPS配信時だけSecure属性付きおよび__Host-/__Secure-接頭辞Cookieを削除対象に含める
+    const secure = isHttpsRequest(context.req.url)
+    // セッションCookieの削除候補名（HTTP時は接頭辞なしのみ、HTTPS時は接頭辞付きも含む）
+    const cookieNames = secure
+        ? [
+            "authjs.session-token",
+            "__Host-authjs.session-token",
+            "__Secure-authjs.session-token",
+        ]
+        : ["authjs.session-token"]
 
     for (const cookieName of cookieNames) {
-        // Set-Cookieへ連結する属性（空値・失効・パス・SameSite）
+        // Set-Cookieへ連結する属性（空値・失効・パス・HttpOnly・SameSite）
         const attributes = [
             `${cookieName}=`,
             "Max-Age=0",
             "Path=/",
+            "HttpOnly",
             "SameSite=Lax",
         ]
 
