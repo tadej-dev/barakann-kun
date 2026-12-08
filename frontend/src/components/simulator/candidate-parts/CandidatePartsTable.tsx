@@ -96,6 +96,7 @@ type CandidatePartsTableProps = {
 // 適合状態ごとのReUIバッジ配色バリアント
 const COMPATIBILITY_BADGE_VARIANTS = {
     compatible: "success-light",
+    advisory: "warning-light",
     unknown: "warning-light",
     incompatible: "destructive-light",
 } as const
@@ -103,6 +104,7 @@ const COMPATIBILITY_BADGE_VARIANTS = {
 // 適合状態ごとの日本語ラベル
 const COMPATIBILITY_LABELS = {
     compatible: "互換",
+    advisory: "推奨外",
     unknown: "規格未確認",
     incompatible: "非互換",
 } as const
@@ -110,6 +112,7 @@ const COMPATIBILITY_LABELS = {
 // 適合判定サマリー行の見出し文字色
 const COMPATIBILITY_SUMMARY_COLORS = {
     incompatible: "text-red-700",
+    advisory: "text-amber-700",
     unknown: "text-amber-700",
     compatible: "text-emerald-700",
 } as const

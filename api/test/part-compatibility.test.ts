@@ -1034,4 +1034,28 @@ describe("保存構成の規格適合チェック", () => {
         expect(issues).toEqual([])
     })
 
+    // フックレスの推奨範囲外は保存を妨げない
+    it("フックレスの推奨範囲外は不一致として扱わない", () => {
+        const issues = findIncompatiblePartPairs([
+            {
+                slotKey: "wheel",
+                part: part(1, "wheel", {
+                    rim_inner_width_mm: "25",
+                    rim_tire_interface: "hookless",
+                }),
+            },
+            {
+                slotKey: "tire:front",
+                part: part(2, "tire", {
+                    min_rim_inner_width_mm: "13",
+                    max_rim_inner_width_mm: "21",
+                    tire_bead: "tubeless",
+                }),
+            },
+        ])
+
+        // 推奨外は警告に留め、保存は許可する
+        expect(issues).toEqual([])
+    })
+
 })

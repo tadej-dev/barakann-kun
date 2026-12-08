@@ -53,6 +53,7 @@ const priceFormatter = new Intl.NumberFormat("ja-JP", {
 // 適合状態ごとのバッジ色
 const compatibilityBadgeStyles = {
     compatible: "border-emerald-300 bg-emerald-50 text-emerald-700",
+    advisory: "border-amber-300 bg-amber-50 text-amber-700",
     unknown: "border-amber-300 bg-amber-50 text-amber-700",
     incompatible: "border-red-300 bg-red-50 text-red-700",
 }
@@ -60,6 +61,7 @@ const compatibilityBadgeStyles = {
 // 適合状態ごとの表示名
 const compatibilityLabels = {
     compatible: "互換",
+    advisory: "推奨外",
     unknown: "規格未確認",
     incompatible: "非互換",
 }
@@ -68,6 +70,7 @@ const compatibilityLabels = {
 // 判定の状態ごとの見出しの色
 const compatibilitySummaryLabelStyles = {
     incompatible: "text-red-600",
+    advisory: "text-amber-600",
     unknown: "text-amber-600",
     compatible: "text-emerald-600",
 }
@@ -131,7 +134,7 @@ function CandidatePartsTableRowComponent({
         )
         .join("\n")
 
-    // 相手パーツとの判定を「非互換・未確認・互換」の行にまとめる。
+    // 相手パーツとの判定を「非互換・未確認・推奨外・互換」の行にまとめる。
     const compatibilitySummary = buildCompatibilitySummary(
         counterparts,
         categoryDisplayNames,

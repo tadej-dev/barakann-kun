@@ -1,0 +1,91 @@
+-- 形状が未登録のブレーキパッド5件のうち、公式適合表で形状を確定できた製品を登録
+-- 目的:
+--   パッド形状(pad_family)が未登録だと、キャリパー・コンポセットとの
+--   組み合わせが「未確認」になり、適合するパッドを候補に出せない
+--   確認できた製品だけを登録し、確認できない製品は未登録のまま残す
+-- 対象:
+--   222 SwissStop Disc RS Brake Pads
+--   223 Jagwire Sport Semi-Metallic Disc Brake Pads
+--   232 Jagwire Pro Extreme Sintered Disc Brake Pads
+--   233 Jagwire Pro Semi-Metallic Disc Brake Pads
+--   429 Galfer Road G1455 Brake Pads Shimano Road
+-- 方針:
+--   - メーカー公式の適合表で形状を確定できた製品だけを登録する
+--     (AGENTS.md)
+--   - 既存の語彙(shimano_flat_mount_l03 / shimano_flat_mount_l04)だけを使う
+--   - 複数形状への適合が公式に確認できた製品はカンマ区切りで登録する
+--   - 形状を決められない製品は推測で埋めず、未登録のまま理由を残す
+--   - 既存値を壊さないよう INSERT OR IGNORE を使う
+-- 確認日: 2026-12-07
+-- 出典:
+--   (公式) Galfer Bike 2026 カタログ(2026-10-01 公開) 12ページのパッド一覧
+--     https://galfer.com/bike/wp-content/uploads/sites/3/2026/10/cat-bike-2026.pdf
+--     FD496G1053 の行に化合物 G1455 を掲載し、対応キャリパーを
+--     "SHIMANO ULTEGRA DISC ROAD, DURA ACE, BR-RS305/405/505/805, XTR BR-M9100"
+--     と記載
+--   (公式) Galfer Bike ブレーキパッド検索(Shimano絞り込み)
+--     https://galfer.com/bike/products/brake-pads/?product_brand=shimano&s=
+--     FD496 の対応キャリパー:
+--       Ultegra Disc Road, Dura Ace, BR-RS305, RS405, RS505, RS805,
+--       105 BR-R7070, Tiagra BR-4770, GRX BR-RX810, GRX BR-RX400,
+--       Metrea BR-U5000, Ultegra BR-R8070, XTR BR-M9100/M9110,
+--       XT BR-M8110, SLX BR-M7110
+--     FD496 の化合物に G1455 を掲載
+--   (公式) Galfer Bike ブレーキパッド一覧の説明
+--     https://galfer.com/bike/products/brake-pads/
+--     "The G1455 Road is adapted to asphalt"(G1455がロード用化合物)
+--   (公式) Shimano 互換表 C-192 L-type
+--     https://productinfo.shimano.com/en/compatibility/C-192
+--     L03A/L05AはBR-R9270/R9170/R8170/R8070/R7170/R7070/BR-4770/BR-RS305に適合し、
+--     L04CはBR-R9270/R9170/R8170/R8070/R7170/R7070に適合する
+--     Lタイプのパッドは同一形状で、本DBのl03/l04分割は
+--     Kタイプの型番差によるもの
+--   (公式) SwissStop Disc ブレーキパッド一覧
+--     https://swissstop.ch/brakepads/discbrakes/
+--   (公式) SwissStop Disc RS 各形状の製品ページ
+--     Disc RSを販売する形状は15/26/27/28/29/30/31/32/34/35/36の11形状
+--       https://swissstop.ch/brakepads/discbrakes/disc15/disc-rs/
+--       https://swissstop.ch/brakepads/discbrakes/disc26/disc-rs/
+--       https://swissstop.ch/brakepads/discbrakes/disc27/disc-rs/
+--       https://swissstop.ch/brakepads/discbrakes/disc28/disc-rs/
+--       https://swissstop.ch/brakepads/discbrakes/disc29/disc-rs/
+--       https://swissstop.ch/brakepads/discbrakes/disc30/disc-rs/
+--       https://swissstop.ch/brakepads/discbrakes/disc31/disc-rs/
+--       https://swissstop.ch/brakepads/discbrakes/disc32/disc-rs/
+--       https://swissstop.ch/brakepads/discbrakes/disc34/disc-rs/
+--       https://swissstop.ch/brakepads/discbrakes/disc35/disc-rs/
+--       https://swissstop.ch/brakepads/discbrakes/disc36/disc-rs/
+--   (公式) Jagwire 各パッドラインの品番一覧
+--     Sport Semi-Metallic 39品番
+--       https://www.jagwire.com/en/article/15/sport-semi-metallic-disc-brake-pad
+--     Pro Semi-Metallic 7品番
+--       https://www.jagwire.com/en/article/16/pro-semi-metallic-disc-brake-pad
+--     Pro Extreme Sintered 9品番
+--       https://www.jagwire.com/en/article/17/pro-extreme-sintered-disc-brake-pad
+-- 登録:
+--   429 Galfer Road G1455 Shimano Road
+--     GalferのFD496はShimanoのロード用フラットマウント2ピストン形状
+--     (Lタイプ)で、l03系のBR-RS305/BR-4770とl04系のBR-RS805の両方に適合する
+--     両方のキャリパー群に取り付くため、2つの形状をカンマ区切りで登録する
+-- 登録しない:
+--   222 SwissStop Disc RS
+--     "Disc RS"は化合物名で、製品名に形状番号(Disc 34など)がない
+--     公式サイトでは同じDisc RSを11形状で販売しており、
+--     1つの形状に決めると誤った適合・非互換になる
+--   223 Jagwire Sport Semi-Metallic
+--     同一ラインに39品番(DCA001〜DCA103など)があり、Shimano向けだけでも
+--     フラットマウント用DCA004、4ピストン用DCA005、
+--     ポストマウント用DCA085/DCA027など複数形状がある
+--     製品名に品番がないため形状を決められない
+--   232 Jagwire Pro Extreme Sintered
+--     同一ラインに9品番あり、Shimano向けはロード用DCA504、
+--     4ピストン用DCA505、ポストマウント用DCA585と複数形状がある
+--   233 Jagwire Pro Semi-Metallic
+--     同一ラインに7品番あり、Shimano向けはロード用DCA102と
+--     ポストマウント用DCA084の2形状がある
+PRAGMA foreign_keys = ON;
+
+-- ブレーキパッドのパッド形状
+INSERT OR IGNORE INTO part_specifications (part_id, spec_key, spec_value, created_at, updated_at)
+VALUES
+    (429, 'pad_family', 'shimano_flat_mount_l03,shimano_flat_mount_l04', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);

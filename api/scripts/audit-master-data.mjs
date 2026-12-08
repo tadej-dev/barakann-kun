@@ -119,7 +119,7 @@ const SPEC_VALUE_RULES = new Map([
     // BB規格
     [
         "bb_standard",
-        vocabulary([
+        vocabularyList([
             "bb30",
             "bb30a",
             "bb386",
@@ -234,9 +234,11 @@ const SPEC_VALUE_RULES = new Map([
     // ブレーキパッドの種類
     [
         "pad_family",
-        vocabulary([
+        vocabularyList([
             "campagnolo_db310",
             "hope_rx4",
+            "shimano_flat_mount_l03",
+            "shimano_flat_mount_l04",
             "shimano_k_type",
             "shimano_road_flat_mount",
             "sram_road_axs",
@@ -244,6 +246,8 @@ const SPEC_VALUE_RULES = new Map([
             "trp_spyre",
         ]),
     ],
+    // BBの種類（ベアリングキットはフレーム規格を持たない）
+    ["bb_type", vocabulary(["bearing_kit"])],
     // ペダルのねじ規格
     ["pedal_thread", vocabulary(["9_16_20tpi"])],
     // リアアクスル規格(1台で複数規格に対応する場合がある)
@@ -395,7 +399,10 @@ export const CATEGORY_SPEC_KEYS = new Map([
     // チェーン
     ["chain", new Set(["chain_standard", "drivetrain_speed"])],
     // ボトムブラケット
-    ["bottom_bracket", new Set(["bb_shell_width_mm", "bb_standard", "crank_spindle"])],
+    [
+        "bottom_bracket",
+        new Set(["bb_shell_width_mm", "bb_standard", "bb_type", "crank_spindle"]),
+    ],
     // ブレーキキャリパー
     [
         "brake_caliper",
