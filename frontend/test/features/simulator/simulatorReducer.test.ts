@@ -381,4 +381,38 @@ describe("simulatorReducer", () => {
             frame,
         })
     })
+
+    // 交換可能コックピット付属フレームへ切り替えても既存ハンドルを解除しないことを確認
+    it("交換可能コックピット付属フレームを選んでも既存のハンドルを残す", () => {
+        const handlebar = {
+            ...createPart(1, "Handlebar"),
+            categoryKey: "handlebar",
+        } // 選択済みハンドル
+        const replaceableFrame = {
+            ...createPart(2, "Replaceable Frame", ["handlebar", "stem"]),
+            categoryKey: "frame",
+            specifications: {cockpit_replaceable: "true"},
+        } // 交換可能コックピット付属フレーム
+        let state = createInitialSimulatorState("handlebar")
+
+        state = simulatorReducer(state, {
+            type: "selectPart",
+            part: handlebar,
+            slotKeys: ["handlebar"],
+        })
+        state = simulatorReducer(state, {
+            type: "changeSlot",
+            slot: createPartSlot("frame"),
+        })
+        state = simulatorReducer(state, {
+            type: "selectPart",
+            part: replaceableFrame,
+            slotKeys: ["frame"],
+        })
+
+        expect(state.configs["1"]).toEqual({
+            handlebar,
+            frame: replaceableFrame,
+        })
+    })
 })

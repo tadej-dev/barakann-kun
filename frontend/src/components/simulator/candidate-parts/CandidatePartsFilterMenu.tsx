@@ -228,51 +228,63 @@ export function CandidatePartsFilterMenu({
                     </DropdownMenuSub>
                 )}
 
-                {/* コックピットは付属=チェック、専用/標準=ラジオ（どちらか1つ）として扱う。 */}
-                {cockpitStatuses.length > 0 && (
-                    <DropdownMenuSub>
-                        <DropdownMenuSubTrigger>コックピット</DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent>
-                            {cockpitStatuses.includes("included") && (
-                                <>
-                                    <DropdownMenuGroup>
-                                        <DropdownMenuGroupLabel>付属</DropdownMenuGroupLabel>
-                                        <DropdownMenuCheckboxItem
-                                            checked={filters.cockpits.includes("included")}
-                                            onCheckedChange={toggleCockpitIncluded}
-                                        >
-                                            コックピット付属
-                                        </DropdownMenuCheckboxItem>
-                                    </DropdownMenuGroup>
-                                    <DropdownMenuSeparator/>
-                                </>
-                            )}
+                {/* コックピットは付属=チェック、専用/標準=ラジオ（どちらか1つ）として扱う */}
+                {cockpitStatuses.length > 0 && (() => {
+                    // 接続規格のラジオ選択肢が存在するか
+                    const hasCockpitInterfaceOptions =
+                        cockpitStatuses.includes("dedicated") ||
+                        cockpitStatuses.includes("open") ||
+                        cockpitStatuses.includes("standard")
 
-                            <DropdownMenuRadioGroup
-                                value={cockpitInterfaceValue}
-                                onValueChange={(value) =>
-                                    toggleCockpitInterface(value as CockpitStatus)}
-                            >
-                                <DropdownMenuGroupLabel>接続規格</DropdownMenuGroupLabel>
-                                {cockpitStatuses.includes("dedicated") && (
-                                    <DropdownMenuRadioItem value="dedicated">
-                                        専用規格
-                                    </DropdownMenuRadioItem>
+                    return (
+                        <DropdownMenuSub>
+                            <DropdownMenuSubTrigger>コックピット</DropdownMenuSubTrigger>
+                            <DropdownMenuSubContent>
+                                {cockpitStatuses.includes("included") && (
+                                    <>
+                                        <DropdownMenuGroup>
+                                            <DropdownMenuGroupLabel>付属</DropdownMenuGroupLabel>
+                                            <DropdownMenuCheckboxItem
+                                                checked={filters.cockpits.includes("included")}
+                                                onCheckedChange={toggleCockpitIncluded}
+                                            >
+                                                コックピット付属
+                                            </DropdownMenuCheckboxItem>
+                                        </DropdownMenuGroup>
+                                        {hasCockpitInterfaceOptions && (
+                                            <DropdownMenuSeparator/>
+                                        )}
+                                    </>
                                 )}
-                                {cockpitStatuses.includes("open") && (
-                                    <DropdownMenuRadioItem value="open">
-                                        サードパーティ対応
-                                    </DropdownMenuRadioItem>
+
+                                {hasCockpitInterfaceOptions && (
+                                    <DropdownMenuRadioGroup
+                                        value={cockpitInterfaceValue}
+                                        onValueChange={(value) =>
+                                            toggleCockpitInterface(value as CockpitStatus)}
+                                    >
+                                        <DropdownMenuGroupLabel>接続規格</DropdownMenuGroupLabel>
+                                        {cockpitStatuses.includes("dedicated") && (
+                                            <DropdownMenuRadioItem value="dedicated">
+                                                専用規格
+                                            </DropdownMenuRadioItem>
+                                        )}
+                                        {cockpitStatuses.includes("open") && (
+                                            <DropdownMenuRadioItem value="open">
+                                                サードパーティ対応
+                                            </DropdownMenuRadioItem>
+                                        )}
+                                        {cockpitStatuses.includes("standard") && (
+                                            <DropdownMenuRadioItem value="standard">
+                                                1-1/8標準コラム
+                                            </DropdownMenuRadioItem>
+                                        )}
+                                    </DropdownMenuRadioGroup>
                                 )}
-                                {cockpitStatuses.includes("standard") && (
-                                    <DropdownMenuRadioItem value="standard">
-                                        1-1/8標準コラム
-                                    </DropdownMenuRadioItem>
-                                )}
-                            </DropdownMenuRadioGroup>
-                        </DropdownMenuSubContent>
-                    </DropdownMenuSub>
-                )}
+                            </DropdownMenuSubContent>
+                        </DropdownMenuSub>
+                    )
+                })()}
 
                 {/* 規格値フィルターは候補に実在するものだけを自動生成して並べる。 */}
                 {specFilters.map((specFilter) => {

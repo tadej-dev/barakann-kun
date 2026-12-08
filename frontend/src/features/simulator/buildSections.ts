@@ -1,5 +1,12 @@
-import {getPartPackageUnit} from "@/features/simulator/partCompatibility"
-import {getPartSlots, type PartSlot} from "@/features/simulator/partSlots"
+import {
+    collectReplacedCockpitCategories,
+    getPartPackageUnit,
+    isReplacedIncludedCockpitItem,
+} from "@/features/simulator/partCompatibility"
+import {
+    getPartSlots,
+    type PartSlot,
+} from "@/features/simulator/partSlots"
 import type {SelectedParts} from "@/features/simulator/simulatorTypes"
 import type {Category} from "@/types/category"
 
@@ -179,6 +186,9 @@ export function calculateBuildSectionMetrics(
         cockpit_group: 0,
     } // 部位別の重量小計(g)
     const countedPairIds = new Set<number>() // 二重加算を防ぐペア商品のID集合
+    const selectedCategoryKeys = collectReplacedCockpitCategories(
+        Object.values(selectedParts),
+    ) // 交換済みコックピットとみなすカテゴリーキー集合
     let filledSlots = 0 // 選択または占有で埋まった枠数
     let totalSlots = 0 // 全選択枠数
 
@@ -213,8 +223,19 @@ export function calculateBuildSectionMetrics(
 
             sectionWeights[section.id] += part.weight
 
-            // セット構成品ではないカテゴリー付き付属品の重量を装着先セクションへ加算
+            // セット構成品・交換済みコックピット以外のカテゴリー付き付属品の重量を装着先セクションへ加算
             for (const item of part.includedItems ?? []) {
+                // 交換済み付属コックピットは二重計上しない
+                if (
+                    isReplacedIncludedCockpitItem(
+                        part,
+                        item.categoryKey,
+                        selectedCategoryKeys,
+                    )
+                ) {
+                    continue
+                }
+
                 // 装着先カテゴリーがありセット構成品でない付属品のみ加算
                 if (item.categoryKey !== null && !item.isSetComponent) {
                     const targetSectionId = resolveBuildSectionId(

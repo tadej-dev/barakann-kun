@@ -573,7 +573,7 @@ export function CandidatePartsTable({
                         <ScrollArea className="h-[calc(100svh-29rem)] min-h-[380px] bg-background/55">
                             {candidateRows.length === 0 ? (
                                 <div className="py-14 text-center text-sm text-muted-foreground">
-                                    {hasActiveFilters
+                                    {hasActiveFilters || searchQuery.trim() !== ""
                                         ? "検索条件に一致するパーツがありません"
                                         : "表示できるパーツがありません"}
                                 </div>

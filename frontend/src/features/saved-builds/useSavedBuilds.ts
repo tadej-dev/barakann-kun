@@ -43,6 +43,7 @@ export function useSavedBuilds({
     const currentUserIdRef = useRef(userId) // 非同期処理から最新のユーザーIDを参照するための記録
     const [loadedReloadKey, setLoadedReloadKey] = useState<number | null>(null) // 一覧を読み込んだ再取得キー
     const operationRequestIdRef = useRef(0) // 変更操作の実行番号（古い応答の破棄用）
+    const reloadRequestIdRef = useRef(0) // 一覧取得の実行番号（中断時の読み込み解除判定用）
 
     // 最新のユーザーIDを非同期処理向けに記録
     useEffect(() => {
@@ -53,6 +54,8 @@ export function useSavedBuilds({
     const reload = useCallback(async (signal?: AbortSignal) => {
         // 取得対象のユーザーID
         const requestUserId = userId
+        // 今回の取得を識別する実行番号
+        const requestId = ++reloadRequestIdRef.current
 
         // 未ログイン時は前ユーザーの保存構成を消し、認証後に改めて一覧を取得する。
         if (!enabled || !requestUserId) {
@@ -106,9 +109,9 @@ export function useSavedBuilds({
 
             return undefined
         } finally {
-            // 取得結果が現ユーザーのものだけなら、読み込み表示を解除する。
+            // 最新の取得かつ現ユーザーのままなら、中断時も含めて読み込み表示を解除
             if (
-                !signal?.aborted &&
+                reloadRequestIdRef.current === requestId &&
                 currentUserIdRef.current === requestUserId
             ) {
                 setIsLoading(false)

@@ -90,6 +90,20 @@ describe("savedBuilds API", () => {
         await expect(fetchSavedBuilds()).resolves.toHaveLength(20)
     })
 
+    // 200 OKで非JSON本文が返ったときに日本語エラーへ変換することを確認
+    it("200 OKで非JSONレスポンスが返ったら解釈エラーを投げる", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            new Response("<html>error</html>", {
+                status: 200,
+                headers: {"content-type": "text/html"},
+            }),
+        ))
+
+        await expect(fetchSavedBuilds()).rejects.toThrow(
+            "保存構成一覧のレスポンスを解釈できませんでした",
+        )
+    })
+
     // 上書き・削除も同じversion検証を通し、古い画面からの更新を防ぐ
     it("上書きと削除にも競合検知用versionを送る", async () => {
         // CSRF取得・上書き・CSRF取得・削除の応答を順に返すモック

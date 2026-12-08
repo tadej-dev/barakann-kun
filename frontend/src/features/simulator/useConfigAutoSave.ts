@@ -1,5 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from "react"
 
+import type {SavedBuild, SavedBuildPart} from "@/api/savedBuilds"
+
 import {
     AUTH_LOGOUT_FLUSH_EVENT,
     type LogoutFlushDetail,
@@ -52,6 +54,10 @@ export function useConfigAutoSave({
     } = collection
 
     const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined) // 自動保存の待機タイマー
+    const scheduledSaveRef = useRef<{
+        config: SavedBuild // 予約時点の保存対象構成
+        parts: SavedBuildPart[] // 予約時点のパーツ一覧
+    } | null>(null) // 構成切替時に未保存編集を退避フラッシュするための予約情報
     const inFlightRef = useRef(false) // 保存処理の実行中フラグ
     const inFlightPromiseRef = useRef<Promise<boolean> | null>(null) // 実行中の保存。ログアウト時の確定依頼で完了を待つ
     const pendingRef = useRef(false) // 保存中に変更があったか
@@ -89,10 +95,16 @@ export function useConfigAutoSave({
         isConfigLoading,
     ])
 
-    const save = useCallback(async (): Promise<boolean> => { // 編集中の構成を現在の選択内容で保存し、成功したかを返す
+    const save = useCallback(async (
+        overrideTarget?: {
+            config: SavedBuild // 切替前の保存対象構成
+            parts: SavedBuildPart[] // 切替前のパーツ一覧
+        },
+    ): Promise<boolean> => { // 編集中の構成を保存し、成功したかを返す
         const latest = latestRef.current // 保存時点の最新状態
-        const config = latest.configs.find((candidate) => // 編集中の構成
-            candidate.id === currentConfigIdRef.current)
+        const config = overrideTarget?.config ?? latest.configs.find(
+            (candidate) => candidate.id === currentConfigIdRef.current,
+        ) // 保存対象の構成
 
         // 対象構成が無ければ保存しない
         if (!config) {
@@ -100,7 +112,8 @@ export function useConfigAutoSave({
         }
 
         // 保存するパーツ一覧（スロットキーとID）
-        const parts = toSavedBuildParts(latest.selectedParts)
+        const parts = overrideTarget?.parts ??
+            toSavedBuildParts(latest.selectedParts)
         // 保存する内容の指紋（版を含まない）
         const fingerprint = `${config.id}:${createPartsFingerprint(parts)}`
         // 失敗の再送判定に使う試行の指紋。版が変われば再取得後として再試行を許す
@@ -161,11 +174,12 @@ export function useConfigAutoSave({
             // 保存結果を確定依頼の応答として返す関数
             const finish = (ok: boolean) => detail.respond(ok)
 
-            // 待機中のタイマーがあれば取り消し、その場で保存する
+            // 待機中のタイマーと予約情報を取り消し、その場で保存
             if (timerRef.current) {
                 clearTimeout(timerRef.current)
                 timerRef.current = undefined
             }
+            scheduledSaveRef.current = null
 
             // 実行中の保存があれば、終わるまで待つ
             if (inFlightPromiseRef.current) {
@@ -242,6 +256,31 @@ export function useConfigAutoSave({
 
     // パーツ変更を検知し、待ち時間後に自動保存を予約
     useEffect(() => {
+        // 構成切替や読み込み開始時に未保存の予約があれば、編集内容を失わないよう即時フラッシュ
+        if (
+            autoSaveEnabled &&
+            scheduledSaveRef.current &&
+            configsOperation === null &&
+            (
+                scheduledSaveRef.current.config.id !== activeConfigId ||
+                isConfigLoading
+            )
+        ) {
+            const pendingTarget = scheduledSaveRef.current // 切替前に予約されていた保存対象
+            scheduledSaveRef.current = null
+
+            // 待機タイマーを止めて即時保存へ移す
+            if (timerRef.current) {
+                clearTimeout(timerRef.current)
+                timerRef.current = undefined
+            }
+
+            // 保存中でなければ切替前構成を即時保存
+            if (!inFlightRef.current) {
+                void save(pendingTarget)
+            }
+        }
+
         // 初期取得中・明示操作中は、未確定の状態を自動保存しない
         if (
             !autoSaveEnabled ||
@@ -256,6 +295,11 @@ export function useConfigAutoSave({
                 timerRef.current = undefined
             }
 
+            // 自動保存無効または明示操作中は古い予約を破棄
+            if (!autoSaveEnabled || configsOperation !== null) {
+                scheduledSaveRef.current = null
+            }
+
             return
         }
 
@@ -265,6 +309,7 @@ export function useConfigAutoSave({
 
         // 一覧の再取得直後など、対象構成がまだ見つからない段階では保存を予約しない
         if (!config) {
+            scheduledSaveRef.current = null
             return
         }
 
@@ -276,15 +321,17 @@ export function useConfigAutoSave({
         const savedFingerprint =
             `${config.id}:${createPartsFingerprint(config.parts)}`
 
-        // 保存済みと同じ内容、または同じ内容を送信済みなら保存しない
+        // 保存済みと同じ内容、または同じ内容を送信済みなら予約を破棄して保存しない
         if (fingerprint === savedFingerprint ||
             fingerprintRef.current === fingerprint
         ) {
+            scheduledSaveRef.current = null
             return
         }
 
-        // 同じ内容・同じ版での失敗は、内容が変わるか再取得するまで再送しない
+        // 同じ内容・同じ版での失敗は、内容が変わるか再取得するまで予約を破棄して再送しない
         if (`${fingerprint}:${config.version}` === failedFingerprintRef.current) {
+            scheduledSaveRef.current = null
             return
         }
 
@@ -301,8 +348,10 @@ export function useConfigAutoSave({
             clearTimeout(timerRef.current)
         }
 
+        scheduledSaveRef.current = {config, parts}
         timerRef.current = setTimeout(() => {
             timerRef.current = undefined
+            scheduledSaveRef.current = null
             void save()
         }, AUTO_SAVE_DELAY_MS)
 

@@ -116,6 +116,18 @@ function parseConfigOrder(value: unknown): string[] {
     return record.items
 }
 
+// 200 OK応答のJSONを安全に読み込み、非JSON応答を日本語エラーへ変換
+async function readJsonResponse(
+    response: Response,
+    fallbackMessage: string,
+): Promise<unknown> {
+    try {
+        return await response.json()
+    } catch {
+        throw new Error(fallbackMessage)
+    }
+}
+
 // ログインユーザーの構成表示順を取得
 export async function fetchConfigOrder(
     signal?: AbortSignal,
@@ -132,7 +144,9 @@ export async function fetchConfigOrder(
         return throwApiError(response, "構成の並び順の取得に失敗しました")
     }
 
-    return parseConfigOrder(await response.json())
+    return parseConfigOrder(
+        await readJsonResponse(response, "構成表示順のレスポンスを解釈できませんでした"),
+    )
 }
 
 // 構成表示順をD1へ保存
@@ -156,5 +170,7 @@ export async function saveConfigOrder(
         return throwApiError(response, "構成の並び順の保存に失敗しました")
     }
 
-    return parseConfigOrder(await response.json())
+    return parseConfigOrder(
+        await readJsonResponse(response, "構成表示順のレスポンスを解釈できませんでした"),
+    )
 }

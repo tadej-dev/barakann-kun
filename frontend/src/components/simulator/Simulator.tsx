@@ -1,4 +1,4 @@
-import {useEffect, useMemo} from "react"
+import {useEffect, useMemo, useRef} from "react"
 
 import {CandidatePartsTable} from "@/components/simulator/candidate-parts/CandidatePartsTable"
 import {ConfigList} from "@/components/simulator/ConfigList"
@@ -48,23 +48,31 @@ export function Simulator({
     const isActiveConfigLoaded = controller.isConfigLoaded(
         controller.activeConfigId,
     ) // 選択中構成を読み込み済みか
+    const selectConfig = controller.selectConfig // 構成読み込み関数（毎レンダーのオブジェクト生成による再実行を防ぐ）
+    const attemptedLoadConfigIdRef = useRef<string | null>(null) // 自動復元を試行済みの構成ID（失敗時の無限リトライ防止）
 
     useEffect(() => {
-        // 一覧準備前・構成未取得・読み込み済みなら復元処理を省略
+        // 読み込み完了または構成未選択になったら試行記録をリセット
+        if (isActiveConfigLoaded || !activeConfig) {
+            attemptedLoadConfigIdRef.current = null
+            return
+        }
+
+        // 一覧準備前または対象構成の自動復元を試行済みなら再実行しない
         if (
             !collection.isConfigListReady ||
-            !activeConfig ||
-            isActiveConfigLoaded
+            attemptedLoadConfigIdRef.current === activeConfig.id
         ) {
             return
         }
 
-        void controller.selectConfig(activeConfig)
+        attemptedLoadConfigIdRef.current = activeConfig.id
+        void selectConfig(activeConfig)
     }, [
         activeConfig,
         collection.isConfigListReady,
-        controller,
         isActiveConfigLoaded,
+        selectConfig,
     ])
 
     // 選択中のパーツと保存内容を自動同期

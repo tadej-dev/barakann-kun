@@ -308,9 +308,13 @@ export function SimulatorPage() {
             setIsMigrating(false)
         }
 
-        // 保存できた構成があれば、由来を記録して一覧を再取得する
+        // 保存できた構成があれば由来を記録
         if (created > 0) {
             saveLocalOrigin(authUserId)
+        }
+
+        // 構成を作成したか初期構成を削除済みなら、一覧を再取得して削除済みIDを残さない
+        if (created > 0 || Boolean(migrationPlan.replaceInitialConfig)) {
             setSavedBuildsReloadKey((current) => current + 1)
         }
 

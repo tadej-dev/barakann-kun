@@ -85,4 +85,16 @@ describe("configOrder API", () => {
             "構成の並び順レスポンスを解釈できませんでした",
         )
     })
+
+    // 200 OKで非JSON本文が返ったときに日本語エラーへ変換することを確認
+    it("200 OKで非JSONレスポンスが返ったら解釈エラーを投げる", async () => {
+        vi.stubGlobal("fetch", vi.fn(async () => new Response("not-json", {
+            status: 200,
+            headers: {"content-type": "text/plain"},
+        })))
+
+        await expect(fetchConfigOrder()).rejects.toThrow(
+            "構成表示順のレスポンスを解釈できませんでした",
+        )
+    })
 })

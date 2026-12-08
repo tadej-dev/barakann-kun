@@ -1,4 +1,4 @@
-import {useState} from "react"
+import {useRef, useState} from "react"
 
 import {Button} from "@/components/ui/button"
 import {
@@ -37,6 +37,7 @@ export function DisplayNameDialog({
 }: DisplayNameDialogProps) {
     const [name, setName] = useState(currentName) // 入力中の表示名
     const [isSaving, setIsSaving] = useState(false) // 保存処理の実行中フラグ
+    const isSubmittingRef = useRef(false) // 連続押下による二重送信を防ぐ同期フラグ
     const [errorMessage, setErrorMessage] = useState<string | null>(null) // 保存に失敗した理由
     const length = countCharacters(name) // 入力中の表示名の文字数
     const isValid = length >= 1 && length <= MAX_DISPLAY_NAME_LENGTH // 1〜100文字の範囲に収まっているか
@@ -44,10 +45,11 @@ export function DisplayNameDialog({
     // 保存に成功したら閉じ、失敗したらダイアログに理由を表示したまま残す
     async function handleSubmit() {
         // 入力不正または保存中は二重送信しない
-        if (!isValid || isSaving) {
+        if (!isValid || isSaving || isSubmittingRef.current) {
             return
         }
 
+        isSubmittingRef.current = true
         setIsSaving(true)
         setErrorMessage(null)
 
@@ -61,6 +63,7 @@ export function DisplayNameDialog({
                     : "表示名の変更に失敗しました",
             )
         } finally {
+            isSubmittingRef.current = false
             setIsSaving(false)
         }
     }
@@ -92,8 +95,12 @@ export function DisplayNameDialog({
                         aria-invalid={!isValid}
                         onChange={(event) => setName(event.target.value)}
                         onKeyDown={(event) => {
-                            // Enterキーで入力が有効なときだけ保存を実行
-                            if (event.key === "Enter" && isValid) {
+                            // IME変換確定を除くEnterキーで入力が有効なときだけ保存を実行
+                            if (
+                                event.key === "Enter" &&
+                                !event.nativeEvent.isComposing &&
+                                isValid
+                            ) {
                                 event.preventDefault()
                                 void handleSubmit()
                             }

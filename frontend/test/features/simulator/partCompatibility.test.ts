@@ -4083,4 +4083,87 @@ describe("フレームの対応ローター径（前後別・最小径）", () =
         expect(result?.counterparts[0]?.details.map((detail) => detail.label))
             .toEqual(["対応ローター径（前輪）", "対応ローター径（最小）"])
     })
+
+    // 交換可能コックピット付属フレームで別ハンドルを選んだときに重量を二重計上しないことを確認
+    it("交換可能コックピット付属フレームでハンドル交換時は付属重量を加算しない", () => {
+        const frame: Part = {
+            ...createPart(1, "Replaceable Frame", "frame", {
+                cockpit_replaceable: "true",
+                cockpit_system: "deda_dcr",
+            }),
+            weight: 850,
+            price: 600000,
+            blockedCategoryKeys: ["handlebar", "stem"],
+            includedItems: [
+                {
+                    name: "Included Aero Bar",
+                    categoryKey: "handlebar",
+                    quantity: 1,
+                    weight: 398,
+                    price: 80000,
+                    isSetComponent: false,
+                },
+            ],
+        } // 交換可能コックピット付属フレーム
+        const replacementHandlebar: Part = {
+            ...createPart(2, "Third Party Bar", "handlebar", {
+                cockpit_system: "deda_dcr",
+            }),
+            weight: 300,
+            price: 50000,
+        } // 交換用ハンドル
+
+        // ハンドル未選択時は付属ハンドル398gを含めて1,248g
+        expect(getTotalsBreakdown({frame}).totalWeight).toBe(1248)
+        // 交換用ハンドル300g選択時は付属ハンドル398gを除き1,150g
+        expect(
+            getTotalsBreakdown({frame, handlebar: replacementHandlebar}).totalWeight,
+        ).toBe(1150)
+    })
+
+    // 交換可能コックピット付属フレームに一体型ハンドルを選んだとき付属ハンドルと付属ステム両方を除くことを確認
+    it("交換可能コックピット付属フレームで一体型ハンドル選択時は付属ステム重量も加算しない", () => {
+        const frame: Part = {
+            ...createPart(1, "Replaceable Frame", "frame", {
+                cockpit_replaceable: "true",
+                cockpit_system: "deda_dcr",
+            }),
+            weight: 850,
+            price: 600000,
+            blockedCategoryKeys: ["handlebar", "stem"],
+            includedItems: [
+                {
+                    name: "Included Bar",
+                    categoryKey: "handlebar",
+                    quantity: 1,
+                    weight: 220,
+                    price: 40000,
+                    isSetComponent: false,
+                },
+                {
+                    name: "Included Stem",
+                    categoryKey: "stem",
+                    quantity: 1,
+                    weight: 150,
+                    price: 20000,
+                    isSetComponent: false,
+                },
+            ],
+        } // ハンドルとステムが付属する交換可能フレーム
+        const integratedBar: Part = {
+            ...createPart(2, "Integrated Aero Bar", "handlebar", {
+                cockpit_system: "deda_dcr",
+            }),
+            weight: 330,
+            price: 90000,
+            blockedCategoryKeys: ["stem"],
+        } // ステム一体型ハンドル
+
+        // 未交換時はフレーム850g + 付属ハンドル220g + 付属ステム150g = 1,220g
+        expect(getTotalsBreakdown({frame}).totalWeight).toBe(1220)
+        // 一体型ハンドル330gへ交換時は付属ハンドル・付属ステム両方除外され1,180g
+        expect(
+            getTotalsBreakdown({frame, handlebar: integratedBar}).totalWeight,
+        ).toBe(1180)
+    })
 })

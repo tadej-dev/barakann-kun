@@ -253,10 +253,26 @@ function parseCollection(value: string): LocalConfigCollection | null {
 
 // 旧形式(固定枠の選択状態と追加構成が別々)から、1系統の構成一覧を組み立てる
 function migrateLegacyConfigs(storage: Storage): LocalConfigCollection | null {
-    // 旧キーに残る選択状態（v3からv1の順で最初に見つかった値）
-    const legacySelection = LEGACY_STORAGE_KEYS
-        .map((key) => readItem(storage, key))
-        .find((value): value is string => Boolean(value))
+    // 旧キーに残る選択状態（v3からv1の順で最初に解釈できた値）
+    let legacySelection: string | null = null
+    let legacyState: StoredSimulatorState | null = null
+    for (const key of LEGACY_STORAGE_KEYS) {
+        const raw = readItem(storage, key)
+
+        // 空のキーは読み飛ばす
+        if (!raw) {
+            continue
+        }
+
+        const parsedState = parseStoredState(raw)
+
+        // 破損していない最初の旧データを採用
+        if (parsedState) {
+            legacySelection = raw
+            legacyState = parsedState
+            break
+        }
+    }
     // 統合前の追加構成一覧
     const legacyCollection = readItem(storage, LEGACY_COLLECTION_KEY)
 
@@ -264,11 +280,8 @@ function migrateLegacyConfigs(storage: Storage): LocalConfigCollection | null {
     const configs: StoredConfig[] = []
 
     // 旧形式の固定枠は、キーの文字列を構成IDとして引き継ぐ
-    if (legacySelection) {
-        // 旧形式の選択状態
-        const state = parseStoredState(legacySelection)
-
-        for (const [configId, selections] of Object.entries(state?.configs ?? {})) {
+    if (legacyState) {
+        for (const [configId, selections] of Object.entries(legacyState.configs)) {
             configs.push({
                 id: configId,
                 name: `構成${configId}`,
@@ -314,8 +327,8 @@ function migrateLegacyConfigs(storage: Storage): LocalConfigCollection | null {
             if (isRecord(parsed) && Array.isArray(parsed.savedBuilds)) {
                 // 既定は最後にまとめて決めるため、ここでは false のまま追加
                 configs.push(...parsed.savedBuilds.map((build) => {
-                    // 追加構成のパーツ一覧（旧パーツIDは現行IDへ変換）
-                    const parts = isRecord(build) && Array.isArray(build.parts)
+                    // 追加構成のパーツ一覧（旧パーツIDと旧前後スロットキーを現行形式へ変換）
+                    const rawParts = isRecord(build) && Array.isArray(build.parts)
                         ? build.parts.map((part) =>
                             isRecord(part) && typeof part.partId === "number"
                                 ? {
@@ -325,6 +338,24 @@ function migrateLegacyConfigs(storage: Storage): LocalConfigCollection | null {
                                 }
                                 : part)
                         : []
+                    const keyedParts: Record<string, Record<string, unknown>> = {}
+                    const unkeyedParts: unknown[] = []
+                    for (const part of rawParts) {
+                        // slotKey文字列を持つパーツだけ前後スロット移行の対象にする
+                        if (isRecord(part) && typeof part.slotKey === "string") {
+                            keyedParts[part.slotKey] = part
+                        } else {
+                            unkeyedParts.push(part)
+                        }
+                    }
+                    const migratedBySlot = migrateLegacyPartSlotSelections(keyedParts)
+                    const parts = [
+                        ...Object.entries(migratedBySlot).map(([slotKey, part]) => ({
+                            ...part,
+                            slotKey,
+                        })),
+                        ...unkeyedParts,
+                    ] as StoredConfig["parts"]
 
                     return {
                         id: isRecord(build) && typeof build.id === "string"
@@ -382,14 +413,11 @@ export function loadLocalConfigCollection(): LocalConfigCollection {
 
     const value = readItem(storage, COLLECTION_STORAGE_KEY)
 
-    // 現行キーに保存データがある場合は読み込む
+    // 現行キーに保存データがある場合は読み込む（破損時は古いv1を復活させず空へ戻す）
     if (value) {
         const collection = parseCollection(value)
 
-        // 読み込めた場合は移行せずに返す
-        if (collection) {
-            return collection
-        }
+        return collection ?? emptyCollection()
     }
 
     // 旧形式が残っていれば新しいキーへ引き継ぐ

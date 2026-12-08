@@ -271,4 +271,47 @@ describe("simulator-storage", () => {
         })).toBe(false)
         expect(saveLocalConfigCollection([], [])).toBe(false)
     })
+
+    // 現行v2キーが破損していても古いv1キーを復活させず空を返すことを確認
+    it("現行v2キーが破損している場合は古いv1データを復活させない", () => {
+        window.localStorage.setItem(
+            "barakann-simulator-configs-v1",
+            JSON.stringify({configs: {1: {frame: 10}}}),
+        )
+        window.localStorage.setItem("barakann-config-collection-v2", "{broken")
+
+        expect(loadLocalConfigCollection()).toEqual({configs: [], order: []})
+    })
+
+    // 破損したv3キーがあってもv2キーへフォールバックして移行できることを確認
+    it("破損したv3キーがあってもv2キーから移行できる", () => {
+        window.localStorage.setItem("barakann-simulator-configs-v3", "{broken")
+        window.localStorage.setItem(
+            "barakann-simulator-configs-v2",
+            JSON.stringify({activeConfigId: "1", configs: {1: {frame: 42}}}),
+        )
+
+        const collection = loadLocalConfigCollection()
+
+        expect(collection.configs).toHaveLength(1)
+        expect(collection.configs[0]?.parts[0]?.partId).toBe(42)
+    })
+
+    // 旧savedBuildsの位置なしスロットキーを現行の前後スロットキーへ移行できることを確認
+    it("旧savedBuildsの位置なしスロットキーをfrontへ移行する", () => {
+        window.localStorage.setItem(
+            "barakann-config-collection-v1",
+            JSON.stringify({
+                savedBuilds: [{
+                    id: "legacy-1",
+                    name: "旧追加構成",
+                    parts: [{slotKey: "tire", partId: 77, price: 8000, weight: 250}],
+                }],
+            }),
+        )
+
+        const collection = loadLocalConfigCollection()
+
+        expect(collection.configs[0]?.parts[0]?.slotKey).toBe("tire:front")
+    })
 })
