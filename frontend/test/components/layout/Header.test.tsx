@@ -7,8 +7,11 @@ import {Header} from "@/components/layout/Header"
 import {useAuth} from "@/features/auth/useAuth"
 import type {AuthContextValue} from "@/features/auth/authContext"
 
-// テストごとに描画したDOMを破棄し、次のテストへ持ち越さない
-afterEach(cleanup)
+// テストごとに描画したDOMとグローバルモックを破棄し、次のテストへ持ち越さない
+afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+})
 
 // 認証状態はContextから供給されるため、フックを差し替えて状態ごとの表示を確かめる
 vi.mock("@/features/auth/useAuth", () => ({
@@ -291,8 +294,6 @@ describe("Header", () => {
         await waitFor(() => {
             expect(logout).toHaveBeenCalledTimes(1)
         })
-
-        vi.unstubAllGlobals()
     })
 
     // ログイン済みでも操作に失敗したときは、理由を添えて知らせる

@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest"
 
-import {verifyCsrfToken} from "../src/auth/csrf"
+import {parseCsrfToken, verifyCsrfToken} from "../src/auth/csrf"
 import {isJsonContentType} from "../src/routes/route-helpers"
 
 // CSRFハッシュの計算に使うテスト用の秘密鍵
@@ -97,10 +97,81 @@ describe("verifyCsrfToken", () => {
         ).resolves.toBe(false)
     })
 
-    it("秘密鍵が無ければ失敗する", async () => {
-        const request = createRequest("https://example.com/api/saved-builds", [])
+    // ハッシュ改ざんを検知できることを確認
+    it("トークンが一致してもハッシュが改ざんされていれば失敗する", async () => {
+        const tamperedValue = `${TOKEN}|${"0".repeat(64)}`
+        const request = createRequest("https://example.com/api/saved-builds", [
+            `__Host-authjs.csrf-token=${encodeURIComponent(tamperedValue)}`,
+        ])
 
-        await expect(verifyCsrfToken(request, undefined, TOKEN)).resolves.toBe(false)
+        await expect(verifyCsrfToken(request, SECRET, TOKEN)).resolves.toBe(false)
+    })
+
+    // 異なる秘密鍵で生成されたCookieを受け入れないことを確認
+    it("別の秘密鍵で計算されたCookieでは失敗する", async () => {
+        const value = await createCookieValue(TOKEN, "another-secret")
+        const request = createRequest("https://example.com/api/saved-builds", [
+            `__Host-authjs.csrf-token=${encodeURIComponent(value)}`,
+        ])
+
+        await expect(verifyCsrfToken(request, SECRET, TOKEN)).resolves.toBe(false)
+    })
+
+    // 区切り文字欠落や不正エンコードのCookieを安全に拒否することを確認
+    it("形式不正やデコード不能なCookieでは失敗する", async () => {
+        const missingSeparatorRequest = createRequest(
+            "https://example.com/api/saved-builds",
+            [`__Host-authjs.csrf-token=${encodeURIComponent(TOKEN)}`],
+        )
+        const invalidEncodingRequest = createRequest(
+            "https://example.com/api/saved-builds",
+            ["__Host-authjs.csrf-token=%E0%A4%A"],
+        )
+
+        await expect(
+            verifyCsrfToken(missingSeparatorRequest, SECRET, TOKEN),
+        ).resolves.toBe(false)
+        await expect(
+            verifyCsrfToken(invalidEncodingRequest, SECRET, TOKEN),
+        ).resolves.toBe(false)
+    })
+
+    // 秘密鍵が空文字や未設定の場合に、該当値で計算したCookieでも拒否されることを確認
+    it("秘密鍵が無ければ計算済みCookieでも失敗する", async () => {
+        const emptySecretValue = await createCookieValue(TOKEN, "")
+        const undefinedSecretValue = await createCookieValue(TOKEN, "undefined")
+        const emptySecretRequest = createRequest(
+            "https://example.com/api/saved-builds",
+            [`__Host-authjs.csrf-token=${encodeURIComponent(emptySecretValue)}`],
+        )
+        const undefinedSecretRequest = createRequest(
+            "https://example.com/api/saved-builds",
+            [`__Host-authjs.csrf-token=${encodeURIComponent(undefinedSecretValue)}`],
+        )
+
+        await expect(
+            verifyCsrfToken(emptySecretRequest, "", TOKEN),
+        ).resolves.toBe(false)
+        await expect(
+            verifyCsrfToken(undefinedSecretRequest, undefined, TOKEN),
+        ).resolves.toBe(false)
+    })
+})
+
+// リクエスト本文からCSRFトークンを抽出する検証
+describe("parseCsrfToken", () => {
+    // 非空文字列のcsrfTokenのみ取り出すことを確認
+    it("有効なcsrfToken文字列を取り出す", () => {
+        expect(parseCsrfToken({csrfToken: TOKEN})).toBe(TOKEN)
+    })
+
+    // 非オブジェクトや空文字・非文字列を拒否することを確認
+    it("不正な本文や空文字のcsrfTokenはnullを返す", () => {
+        expect(parseCsrfToken(null)).toBeNull()
+        expect(parseCsrfToken("text")).toBeNull()
+        expect(parseCsrfToken({})).toBeNull()
+        expect(parseCsrfToken({csrfToken: ""})).toBeNull()
+        expect(parseCsrfToken({csrfToken: 123})).toBeNull()
     })
 })
 

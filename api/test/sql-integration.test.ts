@@ -374,6 +374,33 @@ describe("SQL結合テスト", () => {
         expect(parts.count).toBe(0)
     })
 
+    // パーツ保存SQLがバッチ途中で失敗した場合に、構成本体のINSERTもロールバックされることを確認
+    it("バッチ途中のSQL失敗で構成本体の作成も取り消す", async () => {
+        const repository = new D1SavedBuildRepository(context.database)
+        const partId = seedFramePart(context.sqlite)
+
+        await repository.ensureInitialConfig(USER_ID)
+        // saved_build_partsへのINSERTだけを失敗させ、saved_builds側のロールバックを検証
+        context.sqlite.exec(`
+            CREATE TRIGGER fail_saved_build_parts_insert
+            BEFORE INSERT ON saved_build_parts
+            BEGIN
+                SELECT RAISE(ABORT, 'forced batch failure');
+            END;
+        `)
+
+        await expect(repository.create(USER_ID, "ロールバック対象", [
+            {slotKey: "frame", partId},
+        ])).rejects.toThrow("forced batch failure")
+
+        // 先に実行されたsaved_buildsへのINSERTが取り消されている
+        expect(await repository.listAll(USER_ID)).toHaveLength(1)
+        const parts = context.sqlite
+            .prepare("SELECT count(*) AS count FROM saved_build_parts")
+            .get() as {count: number}
+        expect(parts.count).toBe(0)
+    })
+
     // 上限(20件)を超える作成は拒否される
     it("上限を超える作成を拒否する", async () => {
         const repository = new D1SavedBuildRepository(context.database)

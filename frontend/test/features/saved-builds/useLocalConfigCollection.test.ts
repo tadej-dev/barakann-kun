@@ -236,17 +236,20 @@ describe("useLocalConfigCollection", () => {
             },
         })
 
-        await act(async () => {
-            await expect(result.current.builds.create("通勤用", [])).rejects.toThrow()
-        })
+        // アサーション失敗時もlocalStorageを確実に復元するためtry/finallyで保護
+        try {
+            await act(async () => {
+                await expect(result.current.builds.create("通勤用", [])).rejects.toThrow()
+            })
 
-        await waitFor(() => {
-            expect(result.current.builds.errorMessage).toContain("保存できませんでした")
-        })
-
-        // 置き換えたlocalStorageを元へ戻す
-        if (original) {
-            Object.defineProperty(window, "localStorage", original)
+            await waitFor(() => {
+                expect(result.current.builds.errorMessage).toContain("保存できませんでした")
+            })
+        } finally {
+            // 置き換えたlocalStorageを元へ戻す
+            if (original) {
+                Object.defineProperty(window, "localStorage", original)
+            }
         }
     })
 

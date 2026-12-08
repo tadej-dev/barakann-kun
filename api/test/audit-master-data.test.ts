@@ -1,4 +1,4 @@
-import {describe, expect, it} from "vitest"
+import {afterAll, beforeAll, describe, expect, it} from "vitest"
 
 import {EQUIVALENT_VALUE_GROUPS} from "../../shared/part-compatibility-core"
 import {applyMigrations, createSqliteD1} from "./support/sqlite-d1"
@@ -1115,33 +1115,38 @@ function loadAuditData(sqlite: ReturnType<typeof createSqliteD1>["sqlite"]): Aud
 
 // マイグレーション適用済みの実データで監査が失敗しないことを検証
 describe("マスターデータ監査(SQL結合)", () => {
+    let sqlite: ReturnType<typeof createSqliteD1>["sqlite"] // マイグレーション適用済みSQLite
+
+    // 全テスト共通の読み取り専用DBを初期化
+    beforeAll(() => {
+        const created = createSqliteD1()
+        sqlite = created.sqlite
+        applyMigrations(sqlite)
+    })
+
+    // テスト終了時にSQLiteハンドルを確実に解放
+    afterAll(() => {
+        sqlite.close()
+    })
     // 実データの規格・参照関係が監査を通過する
     it("マイグレーション後のデータは失敗の指摘がない", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
 
         const result = audit(loadAuditData(sqlite))
 
         expect(result.failures).toEqual([])
-        sqlite.close()
     })
 
     // 実データでは付属品欠落の通知が出ない
     it("実データの付属品欠落の通知は無い", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
         const result = audit(loadAuditData(sqlite))
         // フレームの規格に関する通知と区別するため付属品の通知だけを抜き出す
         const notices = result.notices.filter((notice) => notice.startsWith("[付属品なし]"))
 
         expect(notices).toEqual([])
-        sqlite.close()
     })
 
     // カセットの型番と最大歯数が公式の値と一致している
     it("カセットの型番と最大歯数は修正済みの値のまま", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
         const data = loadAuditData(sqlite)
 
         // 398は11-30Tが公式に存在しないため削除済み
@@ -1164,13 +1169,10 @@ describe("マスターデータ監査(SQL結合)", () => {
             (row) => row.part_id === 308 && row.spec_key === "chain_standard",
         )
         expect(grxChain?.spec_value).toBe("shimano_hg")
-        sqlite.close()
     })
 
     // 実データの孤立データ件数は既知の値のまま
     it("実データの孤立データは既知の件数のまま", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
         const result = audit(loadAuditData(sqlite))
 
         // パーツの無いブランドはまとめて1件の通知にする
@@ -1183,13 +1185,10 @@ describe("マスターデータ監査(SQL結合)", () => {
             notice.startsWith("[パーツの無いカテゴリー]"))).toEqual([])
         expect(result.notices.filter((notice) =>
             notice.startsWith("[未使用の規格キー]"))).toEqual([])
-        sqlite.close()
     })
 
     // microSHIFTのブランド・パーツ・規格は削除済み
     it("microSHIFTのデータは削除されている", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
         const data = loadAuditData(sqlite)
 
         const brandCount = sqlite.prepare(
@@ -1198,13 +1197,10 @@ describe("マスターデータ監査(SQL結合)", () => {
         expect(brandCount.count).toBe(0)
         expect(data.parts.some((part) => part.id === 369)).toBe(false)
         expect(data.specifications.some((row) => row.part_id === 369)).toBe(false)
-        sqlite.close()
     })
 
     // 実データでフレームの付属品を欠落させると失敗になる
     it("フレームの付属品欠落は失敗になる", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
         const data = loadAuditData(sqlite)
         // Cervelo S5(id 1)のシートポスト付属品を欠落させる
         data.includedItems = data.includedItems.filter(
@@ -1216,13 +1212,10 @@ describe("マスターデータ監査(SQL結合)", () => {
         expect(result.failures).toContain(
             "[付属品なし] Cervelo S5(id 1) はカテゴリ 19 を占有するが、対応する同梱品がない",
         )
-        sqlite.close()
     })
 
     // 実データの規格と通知件数が既知の状態のまま
     it("実データの規格と通知件数は既知の値のまま", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
         const data = loadAuditData(sqlite)
         const result = audit(data)
 
@@ -1276,10 +1269,6 @@ describe("マスターデータ監査(SQL結合)", () => {
         expect(rotorSpecs(18, "min_rotor_diameter_front_mm")).toBe("160")
         expect(rotorSpecs(23, "min_rotor_diameter_front_mm")).toBe("160")
         expect(rotorSpecs(9, "min_rotor_diameter_front_mm")).toBeUndefined()
-        // フロント160固定のフレームは前輪の最小径160を持つ
-        expect(rotorSpecs(1, "min_rotor_diameter_front_mm")).toBe("160")
-        // Foil RCのフロントは140まで使えるため前輪の最小径を持たない
-        expect(rotorSpecs(9, "min_rotor_diameter_front_mm")).toBeUndefined()
         // 前後とも140/160のフレームは前後別の最小径を持たない
         const symmetricFrontMin = data.specifications.find(
             (row) => row.part_id === 2 && row.spec_key === "min_rotor_diameter_front_mm",
@@ -1297,13 +1286,10 @@ describe("マスターデータ監査(SQL結合)", () => {
         // microSHIFTを削除したため付属品欠落の通知は無い
         expect(result.notices.filter((notice) =>
             notice.startsWith("[付属品なし]"))).toHaveLength(0)
-        sqlite.close()
     })
 
     // 実データのフレームから必須規格を消すと失敗として検出する
     it("フレームの必須規格を消すと失敗になる", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
         const data = loadAuditData(sqlite)
         // Cervelo S5(id 1)のBB規格だけを消す
         data.specifications = data.specifications.filter(
@@ -1315,13 +1301,10 @@ describe("マスターデータ監査(SQL結合)", () => {
         expect(result.failures).toContain(
             "[フレームの必須規格なし] Cervelo S5(id 1) はBB規格(bb_standard)が未登録",
         )
-        sqlite.close()
     })
 
     // 実データのフレームから条件付き規格を消すと失敗として検出する
     it("シートポストを占有しないフレームの規格欠落は失敗になる", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
         const data = loadAuditData(sqlite)
         // シートポストを占有せず、シートポスト径が登録済みのフレームを1件選ぶ
         const seatpostBlockedIds = new Set(
@@ -1358,13 +1341,10 @@ describe("マスターデータ監査(SQL結合)", () => {
             `[フレームの規格なし] ${target!.name}(id ${target!.id}) は` +
                 "シートポスト径(seatpost_diameter_mm)が未登録で、シートポストも占有していない",
         )
-        sqlite.close()
     })
 
     // 0082の更新でフリーボディ規格が想定どおりになる
     it("0082適用後のフリーボディ規格が更新されている", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
         const rows = sqlite
             .prepare(
                 "SELECT part_id, spec_value FROM part_specifications" +
@@ -1379,13 +1359,10 @@ describe("マスターデータ監査(SQL結合)", () => {
         expect(freehubById.get(570)).toContain("campagnolo_n3w")
         expect(freehubById.get(571)).toContain("campagnolo_n3w")
         expect(freehubById.get(572)).toContain("campagnolo_n3w")
-        sqlite.close()
     })
 
     // カテゴリー別の許可リストが実データの全カテゴリーを網羅している
     it("カテゴリー別の許可リストが全21カテゴリーを網羅している", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
         const categories = sqlite
             .prepare(AUDIT_QUERIES.categories)
             .all() as CategoryRow[]
@@ -1393,12 +1370,9 @@ describe("マスターデータ監査(SQL結合)", () => {
         expect([...CATEGORY_SPEC_KEYS.keys()].sort()).toEqual(
             categories.map((category) => category.key).sort(),
         )
-        sqlite.close()
     })
     // 実データの進捗表示（フォーク規格・重量の範囲）は既知の件数で固定する
     it("実データの進捗件数は既知の値のまま", () => {
-        const {sqlite} = createSqliteD1()
-        applyMigrations(sqlite)
 
         const result = audit(loadAuditData(sqlite))
 
@@ -1406,7 +1380,6 @@ describe("マスターデータ監査(SQL結合)", () => {
         expect(result.progress.framesWithoutForkSpecs).toHaveLength(3)
         expect(result.progress.framesWithoutWeightScope).toHaveLength(0)
         expect(result.failures).toEqual([])
-        sqlite.close()
     })
 
     // 監査の口径語彙が等価ルールの対象と同じ値を持つ

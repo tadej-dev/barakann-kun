@@ -111,20 +111,22 @@ describe("保存構成の規格適合チェック", () => {
             {
                 slotKey: "frame",
                 part: part(1, "frame", {
-                    cockpit_interface: "canyon_cp0018",
-                    cockpit_system: "canyon_cp0018",
+                    cockpit_interface: "deda_dcr",
+                    cockpit_system: "deda_dcr",
                     cockpit_connection: "integrated_only",
                 }, ["handlebar", "stem"]),
             },
             {
                 slotKey: "handlebar",
                 part: part(2, "handlebar", {
+                    cockpit_interface: "deda_dcr",
                     cockpit_system: "standard_1_1_8,fsa_acr,deda_dcr",
                 }, ["stem"]),
             },
         ])
 
         expect(issues).toHaveLength(1)
+        expect(issues[0]?.slotKeys).toEqual(["frame", "handlebar"])
     })
 
     // 前後に同じ規格でも、反対側にしか対応しないパーツ同士は混ぜて判定しない

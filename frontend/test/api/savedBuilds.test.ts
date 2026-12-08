@@ -111,7 +111,15 @@ describe("savedBuilds API", () => {
         expect(fetchMock).toHaveBeenNthCalledWith(
             2,
             `/api/builds/${BUILD.id}`,
-            expect.objectContaining({method: "PUT"}),
+            expect.objectContaining({
+                method: "PUT",
+                body: JSON.stringify({
+                    name: BUILD.name,
+                    version: BUILD.version,
+                    parts: [{slotKey: "frame", partId: 2}],
+                    csrfToken: "csrf-token",
+                }),
+            }),
         )
         expect(fetchMock).toHaveBeenNthCalledWith(
             4,

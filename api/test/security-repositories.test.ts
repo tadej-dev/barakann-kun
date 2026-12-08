@@ -166,6 +166,7 @@ describe("security-sensitive D1 queries", () => {
             {meta: {changes: 1}},
             {meta: {changes: 1}},
             {meta: {changes: 1}},
+            {meta: {changes: 1}},
         ])
         const repository = new D1AccountRepository(database)
 
@@ -239,7 +240,7 @@ describe("security-sensitive D1 queries", () => {
                                     )
                                 }
 
-                                return {results: []}
+                                return {results: [{id: "b1"}, {id: "b2"}]}
                             },
                         }
                     },
@@ -248,8 +249,11 @@ describe("security-sensitive D1 queries", () => {
         } as unknown as D1Database
         const repository = new D1ConfigOrderRepository(database)
 
-        // 構成がまだ無い場合は、空の並び順を返す
-        await expect(repository.list("user-4")).resolves.toEqual([])
+        // 保存構成一覧から既定の表示順キーを組み立てて返す
+        await expect(repository.list("user-4")).resolves.toEqual([
+            "config:b1",
+            "config:b2",
+        ])
     })
 
     it("保存時にスロットのカテゴリーと前後位置を検証する", async () => {
