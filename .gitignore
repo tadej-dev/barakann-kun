@@ -21,6 +21,7 @@ node_modules/
 
 # Local agent settings
 AGENTS.md
+GEMINI.md
 opencode.json
 # ツール設定は .local-tools にまとめ、直下にはシンボリックリンクを置く
 .claude

@@ -708,8 +708,8 @@ describe("evaluatePartCompatibility", () => {
         expect(result?.selectionBlocked).toBe(false)
     })
 
-    // 標準フレームと通常ハンドルの間にはステムが入るため、直接の規格比較をしない
-    it("標準フレームと通常ハンドルは直接比較しない", () => {
+    // 標準フレームと通常ハンドルはステムを介して装着できる
+    it("標準フレームと通常ハンドルは装着できるため適合にする", () => {
         // 標準コックピットのフレームとクランプ径31.8mmのハンドル
         const frame = createPart(1, "Frame", "frame", {
             cockpit_interface: "standard_1_1_8",
@@ -724,7 +724,8 @@ describe("evaluatePartCompatibility", () => {
             {frame},
         )
 
-        expect(result).toBeNull()
+        expect(result?.status).toBe("compatible")
+        expect(result?.reasons.join("、")).toContain("標準コックピット")
     })
 
     // 丸型コラムのオープン規格は、標準1-1/8の一体型ハンドルも装着できる
@@ -2971,6 +2972,144 @@ describe("アクスル・BBシェル幅・タイヤ・サドル・ペダル・�
 
         // コックピット規格ではなくコラム径の判定だけを行い、未確認にしない
         expect(result?.status).not.toBe("unknown")
+    })
+
+
+    // フックレスリムはチューブレス専用のため、チューブを選べない
+    it("フックレスホイールとチューブは非互換にする", () => {
+        // フックレスリムのホイールとチューブ
+        const wheel = createPart(1, "Wheel", "wheel", {
+            rim_tire_interface: "hookless",
+        })
+        const tube = createPart(2, "Tube", "inner_tube", {
+            wheel_diameter: "700C",
+            min_tire_width_mm: "25",
+            max_tire_width_mm: "32",
+        })
+
+        const result = evaluatePartCompatibility(
+            tube,
+            createPartSlot("inner_tube", "front"),
+            {"wheel": wheel, "tire:front": createPart(3, "Tire", "tire", {
+                wheel_diameter: "700C",
+                tire_width_mm: "28",
+            })},
+        )
+
+        expect(result?.status).toBe("incompatible")
+        expect(result?.reasons.join("、")).toContain("チューブレス専用")
+    })
+
+    // コックピットシステムの適合は一致した値を内訳に残す
+    it("コックピットシステムの適合は一致した値を内訳に残す", () => {
+        // システムタグが交差するオープン規格のフレームと一体型ハンドル
+        const frame = createPart(1, "Frame", "frame", {
+            cockpit_interface: "fsa_acr",
+            cockpit_system: "standard_1_1_8,fsa_acr",
+        })
+        const handlebar = createPart(
+            2,
+            "Handlebar",
+            "handlebar",
+            {
+                cockpit_interface: "deda_dcr",
+                cockpit_system: "fsa_acr,deda_dcr",
+            },
+            ["stem"],
+        )
+
+        const result = evaluatePartCompatibility(
+            handlebar,
+            createPartSlot("handlebar"),
+            {frame},
+        )
+
+        // 一致したシステムタグを値つきで返す
+        const systemDetail = result?.counterparts
+            .flatMap((counterpart) => counterpart.details)
+            .find((detail) => detail.specificationKey === "cockpit_system")
+        // 候補側（ハンドル）の値と選択済み側（フレーム）の値を取り違えない
+        expect(systemDetail?.candidateValue).toBe("fsa_acr,deda_dcr")
+        expect(systemDetail?.selectedValue).toBe("standard_1_1_8,fsa_acr")
+    })
+
+
+    // タイヤとチューブの適合はタイヤ幅の内訳を残す
+    it("タイヤとチューブの適合はタイヤ幅の内訳を残す", () => {
+        // タイヤとチューブのサイズが合う組み合わせ
+        const tire = createPart(1, "Tire", "tire", {
+            wheel_diameter: "700C",
+            tire_width_mm: "28",
+        })
+        const tube = createPart(2, "Tube", "inner_tube", {
+            wheel_diameter: "700C",
+            min_tire_width_mm: "25",
+            max_tire_width_mm: "32",
+        })
+
+        const result = evaluatePartCompatibility(
+            tube,
+            createPartSlot("inner_tube", "front"),
+            {"tire:front": tire},
+        )
+
+        // タイヤ幅の内訳を値つきで返す
+        const widthDetail = result?.counterparts
+            .flatMap((counterpart) => counterpart.details)
+            .find((detail) => detail.specificationKey === "tire_width_mm")
+        expect(widthDetail?.candidateValue).toContain("25")
+    })
+
+
+    // フックありリムはチューブを選べる
+    it("フックありホイールとチューブは判定しない", () => {
+        // フックありリムのホイールとチューブ
+        const wheel = createPart(1, "Wheel", "wheel", {
+            rim_tire_interface: "hooked",
+        })
+        const tube = createPart(2, "Tube", "inner_tube", {
+            wheel_diameter: "700C",
+            min_tire_width_mm: "25",
+            max_tire_width_mm: "32",
+        })
+
+        const result = evaluatePartCompatibility(
+            tube,
+            createPartSlot("inner_tube", "front"),
+            {"wheel": wheel},
+        )
+
+        // フックありではチューブを妨げない
+        expect(result?.status).not.toBe("incompatible")
+    })
+
+
+    // チューブとタイヤのホイール径が違う場合は径の内訳を返す
+    it("チューブとタイヤのホイール径が違う場合は径の内訳を返す", () => {
+        // 650Bのチューブと700Cのタイヤ
+        const tire = createPart(1, "Tire", "tire", {
+            wheel_diameter: "700C",
+            tire_width_mm: "28",
+        })
+        const tube = createPart(2, "Tube", "inner_tube", {
+            wheel_diameter: "650B",
+            min_tire_width_mm: "25",
+            max_tire_width_mm: "32",
+        })
+
+        const result = evaluatePartCompatibility(
+            tube,
+            createPartSlot("inner_tube", "front"),
+            {"tire:front": tire},
+        )
+
+        // 幅ではなくホイール径の不一致として示す
+        const detail = result?.counterparts
+            .flatMap((counterpart) => counterpart.details)
+            .find((item) => item.label === "ホイール径")
+        expect(detail?.specificationKey).toBe("wheel_diameter")
+        expect(detail?.candidateValue).toBe("650B")
+        expect(detail?.selectedValue).toBe("700C")
     })
 
     // リム内幅が未登録なら判定しない

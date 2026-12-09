@@ -800,6 +800,7 @@ function getEffectiveCockpitStatus(
 function compareCockpitInterface(
     frame: CompatibilityInput,
     connectedPart: CompatibilityInput,
+    connectedIsCandidate = false,
 ): PairCompatibilityResult | null {
     const frameStatus = getFrameCockpitStatus(frame)
 
@@ -824,9 +825,20 @@ function compareCockpitInterface(
 
     // システムタグが交差すれば、規格名が一致しなくても装着できる
     if (cockpitSystemsMatch(frame, connectedPart)) {
+        // 一致したシステムタグ（候補側を優先して表示する）
+        const frameSystem = getSpecification(frame, "cockpit_system")
+        const connectedSystem = getSpecification(connectedPart, "cockpit_system")
+
         return {
             status: "compatible",
             reasons: ["コックピットシステムが適合します"],
+            details: [{
+                label: "コックピットシステム",
+                status: "compatible",
+                specificationKey: "cockpit_system",
+                candidateValue: connectedIsCandidate ? connectedSystem : frameSystem,
+                selectedValue: connectedIsCandidate ? frameSystem : connectedSystem,
+            }],
         }
     }
 
@@ -951,14 +963,22 @@ function compareCockpitParts(
             (frameStatus === "included" && !allowsCockpitReplacement(frame)) ||
             effectiveStatus === "unknown"
         ) {
-            return compareCockpitInterface(frame, handlebar)
+            return compareCockpitInterface(
+                frame,
+                handlebar,
+                candidateCategory === "handlebar",
+            )
         }
 
         // 一体型ハンドルはステムを兼ねてフォークへ直結するため、フォーク規格と比較
         // コラム径が分かる場合は径も比較
         if (isIntegratedHandlebar(handlebar)) {
             return combineCockpitChecks(
-                compareCockpitInterface(frame, handlebar),
+                compareCockpitInterface(
+                    frame,
+                    handlebar,
+                    candidateCategory === "handlebar",
+                ),
                 compareSteererClamp(frame, handlebar),
             )
         }
@@ -979,17 +999,29 @@ function compareCockpitParts(
         // 専用フォーク(cockpit_interfaceが専用規格)のフレームは、ステムもハンドルも専用規格を要求
         // 通常ハンドルをスルーせず、フォーク規格と一致するハンドルだけを許可
         if (effectiveStatus === "dedicated") {
-            return compareCockpitInterface(frame, handlebar)
+            return compareCockpitInterface(
+                frame,
+                handlebar,
+                candidateCategory === "handlebar",
+            )
         }
 
         // D字コラムのオープン規格も、規格一致する専用ハンドルだけを許可
-        // 丸型コラムのオープン規格は標準ハンドルを装着できるため、下のnullへ流してステム径で判定
+        // 丸型コラムのオープン規格は標準ハンドルを装着できるため、適合として扱う
         if (effectiveStatus === "open" && !acceptsStandardCockpit(frame)) {
-            return compareCockpitInterface(frame, handlebar)
+            return compareCockpitInterface(
+                frame,
+                handlebar,
+                candidateCategory === "handlebar",
+            )
         }
 
-        // 標準フォークの通常ハンドルはフレームへ直接接続しないため、選択したステムとのクランプ径で判定
-        return null
+        // 標準フォークの通常ハンドルはフレームへ直接接続せず、ステムを介して装着できる
+        // 適合が確認できないわけではないため、フレームとの組み合わせは適合として示す
+        return {
+            status: "compatible",
+            reasons: ["標準コックピットのフレームに装着できます"],
+        }
     }
 
     // フレームとステムの組み合わせ
@@ -1011,7 +1043,7 @@ function compareCockpitParts(
 
         // コックピット規格(形状)に加え、コラム径も判定
         return combineCockpitChecks(
-            compareCockpitInterface(frame, stem),
+            compareCockpitInterface(frame, stem, candidateCategory === "stem"),
             compareSteererClamp(frame, stem),
         )
     }
@@ -1035,12 +1067,25 @@ function compareCockpitParts(
 function compareTireAndTube(
     tire: CompatibilityInput,
     tube: CompatibilityInput,
+    tireIsCandidate = false,
 ): PairCompatibilityResult {
     const tireDiameter = getSpecification(tire, "wheel_diameter")
     const tubeDiameter = getSpecification(tube, "wheel_diameter")
     const tireWidth = Number(getSpecification(tire, "tire_width_mm"))
     const minWidth = Number(getSpecification(tube, "min_tire_width_mm"))
     const maxWidth = Number(getSpecification(tube, "max_tire_width_mm"))
+    // タイヤ幅とチューブの対応幅を表示用に整える
+    const tireWidthText = getSpecification(tire, "tire_width_mm")
+    const tubeRangeText = [getSpecification(tube, "min_tire_width_mm"),
+        getSpecification(tube, "max_tire_width_mm")].filter(Boolean).join("〜")
+    // チューブの対応範囲を示す詳細（候補側を優先して表示する）
+    const widthDetail = (status: CompatibilityStatus): CompatibilityDetail[] => [{
+        label: "タイヤサイズ",
+        status,
+        specificationKey: "tire_width_mm",
+        candidateValue: tireIsCandidate ? tireWidthText : tubeRangeText,
+        selectedValue: tireIsCandidate ? tubeRangeText : tireWidthText,
+    }]
 
     // サイズ情報が不足している場合は未確認にする
     if (
@@ -1054,6 +1099,7 @@ function compareTireAndTube(
         return {
             status: "unknown",
             reasons: ["タイヤとチューブのサイズ情報が不足しています"],
+            details: widthDetail("unknown"),
         }
     }
 
@@ -1065,6 +1111,13 @@ function compareTireAndTube(
         return {
             status: "incompatible",
             reasons: [`ホイール径が一致しません（${tireDiameter} / ${tubeDiameter}）`],
+            details: [{
+                label: "ホイール径",
+                status: "incompatible",
+                specificationKey: "wheel_diameter",
+                candidateValue: tireIsCandidate ? tireDiameter : tubeDiameter,
+                selectedValue: tireIsCandidate ? tubeDiameter : tireDiameter,
+            }],
         }
     }
 
@@ -1073,12 +1126,14 @@ function compareTireAndTube(
         return {
             status: "incompatible",
             reasons: [`${tireWidth}mmのタイヤはチューブの対応範囲${minWidth}〜${maxWidth}mm外です`],
+            details: widthDetail("incompatible"),
         }
     }
 
     return {
         status: "compatible",
         reasons: [`${tireDiameter}・${tireWidth}mmで適合します`],
+        details: widthDetail("compatible"),
     }
 }
 
@@ -2029,6 +2084,7 @@ export function getRuleCategoryPairs(): [string, string][] {
         ["stem", "handlebar"],
         ["frame", "tire"],
         ["tire", "inner_tube"],
+        ["wheel", "inner_tube"],
     ] as [string, string][]) {
         addPair(pair)
     }
@@ -2071,12 +2127,32 @@ export function compareParts(
         return withSummaryDetail(cockpitResult, "コックピット")
     }
 
+    // ホイールとチューブの組み合わせ
+    if (hasCategoryPair(candidateCategory, selectedCategory, ["wheel", "inner_tube"])) {
+        const wheel = candidateCategory === "wheel" ? candidate : selected
+
+        // フックレスリムはチューブレス専用のため、チューブを選べない
+        if (getSpecification(wheel, "rim_tire_interface") === "hookless") {
+            return {
+                status: "incompatible",
+                reasons: ["フックレスリムはチューブレス専用のため、チューブを選べません"],
+                // 内訳に規格値は無いため、理由文をそのまま表示させる
+                details: [{label: "チューブレス", status: "incompatible"}],
+            }
+        }
+
+        return null
+    }
+
     // タイヤとチューブの組み合わせ
     if (hasCategoryPair(candidateCategory, selectedCategory, ["tire", "inner_tube"])) {
         const tire = candidateCategory === "tire" ? candidate : selected
         const tube = candidateCategory === "inner_tube" ? candidate : selected
 
-        return withSummaryDetail(compareTireAndTube(tire, tube), "タイヤサイズ")
+        return withSummaryDetail(
+            compareTireAndTube(tire, tube, candidateCategory === "tire"),
+            "タイヤサイズ",
+        )
     }
 
     // フレームとタイヤの組み合わせ

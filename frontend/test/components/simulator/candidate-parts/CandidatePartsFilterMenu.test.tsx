@@ -92,4 +92,35 @@ describe("CandidatePartsFilterMenu", () => {
         fireEvent.click(resetItem)
         expect(onFiltersChange).toHaveBeenCalledWith(initialCandidateFilterState)
     })
+
+    // 表示モードの選択肢をすべてと適合のみの2件だけにする
+    it("表示モードの選択肢をすべてと適合のみの2件だけにする", async () => {
+        render(
+            <CandidatePartsFilterMenu
+                filters={initialCandidateFilterState}
+                brands={[]}
+                specFilters={[]}
+                showViewFilter={true}
+                cockpitStatuses={[]}
+                modelYears={[]}
+                showIntegratedHandlebarFilter={false}
+                onFiltersChange={vi.fn()}
+            />,
+        )
+
+        fireEvent.click(screen.getByRole("button", {name: /絞り込み/}))
+
+        // 表示のサブメニューを開く
+        const viewTrigger = screen.getByRole("menuitem", {name: "表示"})
+        fireEvent.mouseEnter(viewTrigger)
+        fireEvent.mouseMove(viewTrigger)
+
+        // 表示モードの選択肢
+        const options = await screen.findAllByRole("menuitemradio")
+
+        expect(options.map((option) => option.textContent)).toEqual([
+            "すべて",
+            "適合のみ",
+        ])
+    })
 })

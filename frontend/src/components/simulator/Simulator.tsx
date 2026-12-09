@@ -141,6 +141,7 @@ export function Simulator({
                             selectedParts={controller.selectedParts}
                             blockedCategoryKeys={controller.blockedCategoryKeys}
                             onSlotChange={controller.changeSlot}
+                            onRemovePart={controller.onRemovePart}
                         />
                     </div>
 

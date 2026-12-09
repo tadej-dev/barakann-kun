@@ -120,6 +120,12 @@ const SECTION_BY_CATEGORY_KEY = new Map<string, BuildSectionId>(
     ),
 )
 
+// 選択に必要な前提カテゴリー（タイヤはホイール、チューブは同位置のタイヤ）
+const SELECTION_PREREQUISITE_CATEGORY_KEYS: Partial<Record<string, string>> = {
+    tire: "wheel",
+    inner_tube: "tire",
+}
+
 // 日本円の整数表記フォーマッター
 const PRICE_FORMATTER = new Intl.NumberFormat("ja-JP", {
     style: "currency",
@@ -140,6 +146,36 @@ export function formatGrams(weight: number): string {
 // カテゴリーキーに対応する部位セクションIDを取得（未知キーはコックピットへ分類）
 export function resolveBuildSectionId(categoryKey: string): BuildSectionId {
     return SECTION_BY_CATEGORY_KEY.get(categoryKey) ?? "cockpit_group"
+}
+
+// 選択枠の前提パーツが未選択なら、足りない前提カテゴリーキーを返す
+export function findMissingPrerequisiteCategoryKey(
+    slot: PartSlot,
+    selectedParts: SelectedParts,
+): string | null {
+    // 選択枠に前提カテゴリーがあるか
+    const prerequisiteCategoryKey =
+        SELECTION_PREREQUISITE_CATEGORY_KEYS[slot.categoryKey]
+
+    // 前提が無いカテゴリーは常に選択できる
+    if (!prerequisiteCategoryKey) {
+        return null
+    }
+
+    // 前提カテゴリーの選択枠一覧
+    const prerequisiteSlots = getPartSlots(prerequisiteCategoryKey)
+    // 同じ位置の前提枠（前後が無い前提カテゴリーは単一枠）
+    const prerequisiteSlot =
+        prerequisiteSlots.find(
+            (candidate) => candidate.position === slot.position,
+        ) ?? prerequisiteSlots[0]
+
+    // 前提パーツが未選択なら足りない前提カテゴリーキーを返す
+    if (!selectedParts[prerequisiteSlot.key]) {
+        return prerequisiteCategoryKey
+    }
+
+    return null
 }
 
 // APIから取得したカテゴリー一覧を部位セクションへ分類して展開

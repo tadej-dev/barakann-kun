@@ -6,8 +6,8 @@ import {
 } from "@/features/simulator/partCompatibility"
 import type {Part} from "@/types/part"
 
-// 表示モード: 全件 / 非互換を除外 / 適合のみ。
-export type CandidateViewMode = "all" | "excludeIncompatible" | "compatibleOnly"
+// 表示モード: 全件 / 適合のみ
+export type CandidateViewMode = "all" | "compatibleOnly"
 
 // コックピット状態（複数選択できる）。
 export type CockpitStatus = "included" | "dedicated" | "open" | "standard"
@@ -15,7 +15,7 @@ export type CockpitStatus = "included" | "dedicated" | "open" | "standard"
 // 候補パーツの絞り込み状態。UIと適用ロジックで同じ型を共有する。
 export type CandidateFilterState = {
     brands: string[] // 選択中のブランド
-    viewMode: CandidateViewMode // 表示モード（全件・非互換除外・適合のみ）
+    viewMode: CandidateViewMode // 表示モード（全件・適合のみ）
     cockpits: CockpitStatus[] // 選択中のコックピット状態
     modelYears: number[] // 選択中のモデルイヤー
     integratedHandlebarOnly: boolean // ステム一体型ハンドルだけを表示するか
@@ -228,15 +228,6 @@ export function filterCandidateParts(
         const isFrame = part.categoryKey === "frame"
         // 候補の適合判定結果の状態
         const status = compatibilityByPartId.get(part.id)?.status
-
-        // 非互換を除外する表示では非互換の候補を外す
-        if (
-            !isFrame &&
-            filters.viewMode === "excludeIncompatible" &&
-            status === "incompatible"
-        ) {
-            return false
-        }
 
         // 適合のみの表示では適合以外の候補を外す
         if (

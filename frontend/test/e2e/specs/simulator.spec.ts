@@ -370,9 +370,6 @@ test.describe("シミュレーター画面", () => {
         await expect.poll(() => incompatibleCards.count()).toBeGreaterThan(0)
         // 非互換カードの件数
         const incompatibleCount = await incompatibleCards.count()
-        // 非互換バッジと非互換カードの件数が同じ
-        await expect(table.getByText("非互換", { exact: true }))
-            .toHaveCount(incompatibleCount)
 
         // 非互換カードは、同じカードで選択不可とBB規格の理由を持つ
         for (let index = 0; index < incompatibleCount; index++) {
@@ -380,9 +377,13 @@ test.describe("シミュレーター画面", () => {
             const card = incompatibleCards.nth(index)
             await expect(card).toHaveAttribute("data-disabled", "true")
             await expect(card.locator("button[aria-pressed]")).toBeDisabled()
+            // バッジとサマリー見出しの両方に非互換と出る
             await expect(
                 card.getByText("非互換", { exact: true }),
-            ).toBeVisible()
+            ).toHaveCount(2)
+            await expect(
+                card.locator('[data-slot="compatibility-summary-label"]').first(),
+            ).toHaveText("非互換")
             await expect(card).toContainText(/BB規格（フレーム：/)
         }
     })

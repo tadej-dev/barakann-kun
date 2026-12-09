@@ -488,8 +488,33 @@ describe("filterCandidateParts", () => {
         expect(result.map((part) => part.id)).toEqual([1])
     })
 
-    // フレームは全パーツ互換の基準として扱うため、表示モードでは除外しない
-    it("フレームは表示モードで除外しない", () => {
+    // すべて表示は適合判定に関係なく全件を残す
+    it("すべて表示では適合以外の候補を除外しない", () => {
+        // 判定の異なる3件のパーツ
+        const parts = [
+            createPart({id: 1}),
+            createPart({id: 2}),
+            createPart({id: 3}),
+        ]
+        // パーツIDごとの適合判定結果
+        const compatibilityByPartId = new Map<number, CompatibilityResult | null>([
+            [1, compatibility("compatible")],
+            [2, compatibility("unknown")],
+            [3, compatibility("incompatible")],
+        ])
+
+        // すべて表示の絞り込み結果
+        const result = filterCandidateParts(
+            parts,
+            filters({viewMode: "all"}),
+            compatibilityByPartId,
+        )
+
+        expect(result.map((part) => part.id)).toEqual([1, 2, 3])
+    })
+
+    // フレームは全パーツ互換の基準として扱うため、適合のみでも除外しない
+    it("フレームは適合のみの表示でも除外しない", () => {
         // フレームとハンドルの2件のパーツ
         const parts = [
             createPart({id: 1, categoryKey: "frame"}),
@@ -501,12 +526,6 @@ describe("filterCandidateParts", () => {
             [2, compatibility("incompatible")],
         ])
 
-        // 非互換を除外する表示モードの結果
-        const excluded = filterCandidateParts(
-            parts,
-            filters({viewMode: "excludeIncompatible"}),
-            compatibilityByPartId,
-        )
         // 適合のみを表示する表示モードの結果
         const compatibleOnly = filterCandidateParts(
             parts,
@@ -514,7 +533,6 @@ describe("filterCandidateParts", () => {
             compatibilityByPartId,
         )
 
-        expect(excluded.map((part) => part.id)).toEqual([1])
         expect(compatibleOnly.map((part) => part.id)).toEqual([1])
     })
 })

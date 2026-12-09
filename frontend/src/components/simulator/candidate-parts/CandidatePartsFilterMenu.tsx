@@ -41,7 +41,6 @@ type CandidatePartsFilterMenuProps = {
 // 表示モードの選択肢
 const viewOptions: { value: CandidateViewMode; label: string }[] = [
     {value: "all", label: "すべて"},
-    {value: "excludeIncompatible", label: "非互換を除外"},
     {value: "compatibleOnly", label: "適合のみ"},
 ]
 

@@ -25,6 +25,7 @@ import {
 } from "@/components/reui/frame"
 import {CandidatePartsFilterMenu} from "@/components/simulator/candidate-parts/CandidatePartsFilterMenu"
 import {CandidatePartsSelectionDialog} from "@/components/simulator/candidate-parts/CandidatePartsSelectionDialog"
+import {CompatibilitySummaryList} from "@/components/simulator/candidate-parts/CompatibilitySummaryList"
 import {Button} from "@/components/ui/button"
 import {
     Combobox,
@@ -35,7 +36,11 @@ import {
 import {Input} from "@/components/ui/input"
 import {ScrollArea} from "@/components/ui/scroll-area"
 import {Tabs, TabsList, TabsTrigger} from "@/components/ui/tabs"
-import {formatGrams, formatYen} from "@/features/simulator/buildSections"
+import {
+    findMissingPrerequisiteCategoryKey,
+    formatGrams,
+    formatYen,
+} from "@/features/simulator/buildSections"
 import type {CandidateViewMode} from "@/features/simulator/candidatePartsFilter"
 import {buildCompatibilitySummary} from "@/features/simulator/compatibilitySummary"
 import {useCandidatePartsSelection} from "@/features/simulator/hooks/useCandidatePartsSelection"
@@ -109,18 +114,9 @@ const COMPATIBILITY_LABELS = {
     incompatible: "非互換",
 } as const
 
-// 適合判定サマリー行の見出し文字色
-const COMPATIBILITY_SUMMARY_COLORS = {
-    incompatible: "text-red-700",
-    advisory: "text-amber-700",
-    unknown: "text-amber-700",
-    compatible: "text-emerald-700",
-} as const
-
 // 表示モード切替チップの選択肢一覧
 const VIEW_MODE_OPTIONS: readonly {value: CandidateViewMode; label: string}[] = [
-    {value: "all", label: "すべて表示"},
-    {value: "excludeIncompatible", label: "非互換を除外"},
+    {value: "all", label: "すべて"},
     {value: "compatibleOnly", label: "適合のみ"},
 ]
 
@@ -248,6 +244,13 @@ export function CandidatePartsTable({
 
     const activeCategoryName =
         categoryDisplayNames[activeSlot.categoryKey] ?? activeSlot.categoryKey // 選択中カテゴリーの日本語名
+    // 前提パーツが未選択で候補を選べない枠か
+    const isPrerequisiteMissing =
+        findMissingPrerequisiteCategoryKey(activeSlot, selectedParts) !== null
+    // 前後をまとめて選ぶときに、どちらかの枠の前提が欠けているか
+    // 片方だけ前提が揃っていても、まとめて選ぶと前提の無い側まで選んでしまうため
+    const isPairPrerequisiteMissing = categorySlots.some((slot) =>
+        findMissingPrerequisiteCategoryKey(slot, selectedParts) !== null)
     const showVariantColumn = hasPartVariantColumn(parts) // サイズ・バリアント列を表示するか
     const supportsFrontRearSelection = categorySlots.length === 2 // 前輪・後輪の2枠を持つカテゴリーか
     const selectedFrame = selectedParts.frame // 基準フレーム
@@ -588,8 +591,9 @@ export function CandidatePartsTable({
                                         const isSelected =
                                             selectedPart?.id === part.id // 現在枠で選択中か
                                         const isSelectionBlocked =
-                                            compatibility?.selectionBlocked ??
-                                            false // 規格不一致で選択不可か
+                                            isPrerequisiteMissing ||
+                                            (compatibility?.selectionBlocked ??
+                                                false) // 前提パーツ未選択または規格不一致で選択不可か
                                         const isFrame =
                                             part.categoryKey === "frame" // フレーム候補か
                                         const frameCockpitBadge =
@@ -824,71 +828,6 @@ export function CandidatePartsTable({
                                                         </p>
                                                     )}
 
-                                                    {!isFrame &&
-                                                        compatibility &&
-                                                        (compatibilitySummary.length >
-                                                            0 ||
-                                                            compatibility.reasons
-                                                                .length > 0) && (
-                                                            <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-                                                                {compatibilitySummary.length >
-                                                                0 ? (
-                                                                    compatibilitySummary.map(
-                                                                        (line) => (
-                                                                            <span
-                                                                                key={
-                                                                                    line.status
-                                                                                }
-                                                                                className="break-words [overflow-wrap:anywhere]"
-                                                                            >
-                                                                                <span
-                                                                                    className={cn(
-                                                                                        "font-semibold",
-                                                                                        COMPATIBILITY_SUMMARY_COLORS[
-                                                                                            line
-                                                                                                .status
-                                                                                        ],
-                                                                                    )}
-                                                                                >
-                                                                                    {
-                                                                                        line.label
-                                                                                    }
-                                                                                    ：
-                                                                                </span>
-                                                                                {line.items.map(
-                                                                                    (
-                                                                                        item,
-                                                                                        index,
-                                                                                    ) => (
-                                                                                        <span
-                                                                                            key={
-                                                                                                item.text
-                                                                                            }
-                                                                                            title={
-                                                                                                item.title
-                                                                                            }
-                                                                                        >
-                                                                                            {index >
-                                                                                                0 &&
-                                                                                                "\u3000"}
-                                                                                            {
-                                                                                                item.text
-                                                                                            }
-                                                                                        </span>
-                                                                                    ),
-                                                                                )}
-                                                                            </span>
-                                                                        ),
-                                                                    )
-                                                                ) : (
-                                                                    <span className="break-words [overflow-wrap:anywhere]">
-                                                                        {compatibility.reasons.join(
-                                                                            "、",
-                                                                        )}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        )}
                                                 </button>
 
                                                 {/* サイズ・バリアントと規格一覧列（オーバーレイより前面に配置） */}
@@ -949,11 +888,7 @@ export function CandidatePartsTable({
                                                                     part.variantName
                                                                 }
                                                             </Badge>
-                                                        ) : (
-                                                            <span className="text-sm text-muted-foreground">
-                                                                -
-                                                            </span>
-                                                        )}
+                                                        ) : null}
 
                                                         {specifications.length >
                                                             0 && (
@@ -1064,7 +999,8 @@ export function CandidatePartsTable({
                                                             size="sm"
                                                             variant="outline"
                                                             disabled={
-                                                                isSelectionBlocked
+                                                                isSelectionBlocked ||
+                                                                isPairPrerequisiteMissing
                                                             }
                                                             className="relative z-10 bg-card"
                                                             onClick={() =>
@@ -1077,6 +1013,17 @@ export function CandidatePartsTable({
                                                         </Button>
                                                     )}
                                                 </div>
+
+                                                {/* 適合の内訳をカード全幅で表示する */}
+                                                {!isFrame &&
+                                                    compatibility &&
+                                                    (compatibilitySummary.length > 0 ||
+                                                        compatibility.reasons.length > 0) && (
+                                                    <CompatibilitySummaryList
+                                                        lines={compatibilitySummary}
+                                                        reasons={compatibility.reasons}
+                                                    />
+                                                )}
                                             </div>
                                         )
                                     })}

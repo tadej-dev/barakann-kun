@@ -75,6 +75,7 @@ export type SimulatorController = {
     restoreConfig: (config: SavedBuild) => Promise<void> // 保存構成を編集状態へ復元する関数
     changeSlot: (slot: PartSlot) => void // 選択枠を変更する関数
     clearConfig: (configId: ConfigId) => Promise<void> // 構成の選択内容を空にする関数
+    onRemovePart: (slotKey: string) => void // 指定スロットのパーツを解除する関数
     onRemoveBlockingParts: () => void // 占有中のパーツをまとめて解除する関数
     // 候補パーツを選択する関数
     onSelectPart: (
@@ -649,6 +650,15 @@ export function useSimulatorController({
         })
     }, [blockingSelections, dispatch])
 
+    // 選択済みパーツ一覧から指定スロットのパーツを解除する処理
+    const onRemovePart = useCallback((slotKey: string) => {
+        // 指定した1枠だけをReducerで削除し、他の選択は維持する
+        dispatch({
+            type: "removeParts",
+            slotKeys: [slotKey],
+        })
+    }, [dispatch])
+
     // 指定構成のローカル選択を初期化し、アクティブ構成ならフレーム選択へ戻す
     const clearConfig = useCallback(async (configId: ConfigId) => {
         // ローカルReducerのクリア後、自動保存フックがD1同期を担当する。
@@ -692,6 +702,7 @@ export function useSimulatorController({
         restoreConfig: selectConfig,
         changeSlot,
         clearConfig,
+        onRemovePart,
         onRemoveBlockingParts,
         onSelectPart,
         prefetchConfig: prefetchSavedBuild,

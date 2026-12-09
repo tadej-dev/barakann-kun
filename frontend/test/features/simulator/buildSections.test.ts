@@ -2,11 +2,13 @@ import {describe, expect, it} from "vitest"
 
 import {
     calculateBuildSectionMetrics,
+    findMissingPrerequisiteCategoryKey,
     formatGrams,
     formatYen,
     groupCategoriesIntoSections,
     resolveBuildSectionId,
 } from "@/features/simulator/buildSections"
+import {createPartSlot} from "@/features/simulator/partSlots"
 import type {Category} from "@/types/category"
 import type {Part} from "@/types/part"
 
@@ -141,5 +143,60 @@ describe("buildSections", () => {
         expect(metrics.sectionWeights.cockpit_group).toBe(310)
         // ペアタイヤは前後両方に選択されても1回分（480g）のみ加算
         expect(metrics.sectionWeights.wheel_group).toBe(480)
+    })
+})
+
+// タイヤ・チューブの選択順の前提判定を検証
+describe("findMissingPrerequisiteCategoryKey", () => {
+    // ホイール選択の有無でタイヤの選択可否が変わる
+    it("ホイール未選択のタイヤは前提不足を返す", () => {
+        // 前輪タイヤの選択枠
+        const tireSlot = createPartSlot("tire", "front")
+
+        expect(findMissingPrerequisiteCategoryKey(tireSlot, {})).toBe("wheel")
+        expect(findMissingPrerequisiteCategoryKey(tireSlot, {
+            wheel: createPart({id: 1, categoryKey: "wheel"}),
+        })).toBeNull()
+    })
+
+    // チューブは同じ位置のタイヤが選択済みのときだけ選択できる
+    it("チューブは同位置のタイヤ未選択だと前提不足を返す", () => {
+        // 前輪・後輪のチューブ選択枠
+        const frontTubeSlot = createPartSlot("inner_tube", "front")
+        const rearTubeSlot = createPartSlot("inner_tube", "rear")
+        // 前輪・後輪のタイヤパーツ
+        const frontTire = createPart({id: 1, categoryKey: "tire"})
+        const rearTire = createPart({id: 2, categoryKey: "tire"})
+
+        // 後輪タイヤだけ選択済み
+        expect(findMissingPrerequisiteCategoryKey(frontTubeSlot, {
+            "tire:rear": rearTire,
+        })).toBe("tire")
+        expect(findMissingPrerequisiteCategoryKey(rearTubeSlot, {
+            "tire:rear": rearTire,
+        })).toBeNull()
+
+        // 前輪タイヤだけ選択済み
+        expect(findMissingPrerequisiteCategoryKey(frontTubeSlot, {
+            "tire:front": frontTire,
+        })).toBeNull()
+        expect(findMissingPrerequisiteCategoryKey(rearTubeSlot, {
+            "tire:front": frontTire,
+        })).toBe("tire")
+    })
+
+    // 前提カテゴリーの無い枠と旧形式の単一チューブ枠を検証
+    it("前提の無い枠は選択可能で、旧形式のチューブは先頭タイヤを前提にする", () => {
+        // 旧形式の単一チューブ選択枠
+        const legacyTubeSlot = createPartSlot("inner_tube")
+
+        expect(findMissingPrerequisiteCategoryKey(
+            createPartSlot("frame"),
+            {},
+        )).toBeNull()
+        expect(findMissingPrerequisiteCategoryKey(legacyTubeSlot, {})).toBe("tire")
+        expect(findMissingPrerequisiteCategoryKey(legacyTubeSlot, {
+            "tire:front": createPart({id: 1, categoryKey: "tire"}),
+        })).toBeNull()
     })
 })
