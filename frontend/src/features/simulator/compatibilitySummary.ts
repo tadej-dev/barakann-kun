@@ -83,6 +83,8 @@ export function buildCompatibilitySummary(
             // 選択済み側の規格値
             const selectedValue = formatValue(detail.specificationKey, detail.selectedValue)
             const hasAnyValue = Boolean(candidateValue || selectedValue) // どちらかの規格値が登録されているか
+            // 行内に出す値（候補側を優先し、無ければ選択済み側）
+            const displayValue = candidateValue ?? selectedValue
 
             // 詳細には、どの相手のどの値と比べたかを両側とも出す。
             const title = hasAnyValue
@@ -93,10 +95,12 @@ export function buildCompatibilitySummary(
             // 行内に表示する文
             let text: string
 
-            // 互換は規格名だけで表示
+            // 互換は一致した値も添えて表示
             if (detail.status === "compatible") {
-                // 互換は規格名だけで足りるため、相手や値は詳細に回す。
-                text = detail.label
+                // 規格値が無い判定（コラム径など）は、規格名だけを表示する
+                text = displayValue
+                    ? `${detail.label}: ${displayValue}`
+                    : detail.label
             // 非互換で両方の値があれば両方を併記
             } else if (detail.status === "incompatible" && candidateValue && selectedValue) {
                 text = `${detail.label}（${counterpartLabel}：${candidateValue}／${selectedValue}）`
@@ -106,6 +110,23 @@ export function buildCompatibilitySummary(
 
             // 状態に対応する既存の表示項目
             const items = itemsByStatus.get(detail.status) ?? []
+
+            // 規格値を持たない判定（コックピット・タイヤ・チューブ）は理由文をそのまま並べる
+            // 判定が複数ある場合は理由と内訳の対応が取れないため、従来の表示にする
+            if (
+                counterpart.details.length === 1 &&
+                !hasAnyValue &&
+                !detail.specificationKey &&
+                counterpart.reasons.length > 0
+            ) {
+                for (const reason of counterpart.reasons) {
+                    // 同じ理由文は1つにまとめる
+                    if (items.some((item) => item.text === reason)) continue
+                    items.push({text: reason, title})
+                }
+                itemsByStatus.set(detail.status, items)
+                continue
+            }
 
             // 前後のローターなど、同じ文になる項目は1つにまとめる。
             if (!items.some((item) => item.text === text)) {

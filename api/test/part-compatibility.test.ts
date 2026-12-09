@@ -1128,8 +1128,8 @@ describe("保存構成の規格適合チェック", () => {
         const normalHandlebar = part(2, "handlebar", {handlebar_clamp_mm: "31.8"})
         const result = compareParts(frame, "frame", normalHandlebar, "handlebar")
 
-        // 通常ハンドルはステムとのクランプ径判定へ委ねるためフレーム比較ではnull
-        expect(result).toBeNull()
+        // 標準コックピットのフレームには装着できるため適合
+        expect(result?.status).toBe("compatible")
     })
 
     // 浮動小数点誤差（16.1 - 15.6 = 0.5000000000000018）でちょうど0.5mm許容差が適合になることを確認

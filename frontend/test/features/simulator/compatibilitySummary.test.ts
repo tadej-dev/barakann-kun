@@ -51,7 +51,90 @@ describe("buildCompatibilitySummary", () => {
         expect(lines[0]?.items[0]?.text).toBe(
             "フリーボディ（カセットスプロケット：HG（Shimano／SRAM共通）／SRAM XDR）",
         )
-        expect(lines[1]?.items[0]?.text).toBe("ホイール径")
+        expect(lines[1]?.items[0]?.text).toBe("ホイール径: 700C")
+    })
+
+
+    // 規格値を持たない判定は、理由文をそのまま並べる
+    it("コックピットやタイヤの判定は理由文を表示する", () => {
+        // 規格値を持たないコックピットとタイヤの判定
+        const counterparts: CompatibilityCounterpart[] = [
+            {
+                slotKey: "frame",
+                partName: "Frame A",
+                status: "compatible",
+                reasons: ["標準コックピットのフレームに装着できます"],
+                details: [{
+                    label: "コックピット",
+                    status: "compatible",
+                }],
+            },
+            {
+                slotKey: "tire:front",
+                partName: "Tire B",
+                status: "compatible",
+                reasons: ["700C・28mmで適合します"],
+                details: [{
+                    label: "タイヤサイズ",
+                    status: "compatible",
+                }],
+            },
+        ]
+
+        const lines = buildCompatibilitySummary(counterparts, categoryDisplayNames)
+        const texts = lines[0]?.items.map((item) => item.text)
+
+        // 規格名だけでなく、判定の理由がそのまま出る
+        expect(texts).toContain("標準コックピットのフレームに装着できます")
+        expect(texts).toContain("700C・28mmで適合します")
+        // 総称ラベルだけの項目は残さない
+        expect(texts).not.toContain("コックピット")
+        expect(texts).not.toContain("タイヤサイズ")
+    })
+
+
+    // コックピットシステムは一致した規格値を表示する
+    it("コックピットシステムの行に一致した値を表示する", () => {
+        // システムタグが一致したフレーム
+        const counterparts: CompatibilityCounterpart[] = [{
+            slotKey: "frame",
+            partName: "Frame A",
+            status: "compatible",
+            reasons: ["コックピットシステムが適合します（fsa_acr,deda_dcr）"],
+            details: [{
+                label: "コックピットシステム",
+                status: "compatible",
+                specificationKey: "cockpit_system",
+                candidateValue: "standard_1_1_8,fsa_acr,deda_dcr",
+                selectedValue: "standard_1_1_8",
+            }],
+        }]
+
+        const lines = buildCompatibilitySummary(counterparts, categoryDisplayNames)
+
+        expect(lines[0]?.items[0]?.text).toBe(
+            "コックピットシステム: 1-1/8標準コラム／FSA ACR対応／Deda DCR",
+        )
+    })
+
+
+    // 規格値を持たない非互換は理由文を表示する
+    it("フックレスとチューブの非互換は理由文を表示する", () => {
+        // フックレスリムとチューブの判定
+        const counterparts: CompatibilityCounterpart[] = [{
+            slotKey: "wheel",
+            partName: "Wheel A",
+            status: "incompatible",
+            reasons: ["フックレスリムはチューブレス専用のため、チューブを選べません"],
+            details: [{label: "チューブレス", status: "incompatible"}],
+        }]
+
+        const lines = buildCompatibilitySummary(counterparts, categoryDisplayNames)
+
+        expect(lines[0]?.label).toBe("非互換")
+        expect(lines[0]?.items[0]?.text).toBe(
+            "フックレスリムはチューブレス専用のため、チューブを選べません",
+        )
     })
 
     // 前後のローターのように同じ文になる項目は1つにまとめる
@@ -66,8 +149,8 @@ describe("buildCompatibilitySummary", () => {
                 label: "ローター取付方式",
                 status: "compatible",
                 specificationKey: "rotor_mount",
-                candidateValue: "centerlock",
-                selectedValue: "centerlock",
+                candidateValue: "center_lock",
+                selectedValue: "center_lock",
             }],
         })
 
@@ -78,7 +161,67 @@ describe("buildCompatibilitySummary", () => {
         )
 
         expect(lines).toHaveLength(1)
-        expect(lines[0]?.items.map((item) => item.text)).toEqual(["ローター取付方式"])
+        expect(lines[0]?.items.map((item) => item.text)).toEqual([
+            "ローター取付方式: センターロック",
+        ])
+    })
+
+    // 適合の行は「規格名: 規格値」の形で一致した値を示す
+    it("適合の行に規格名と一致した値を並べる", () => {
+        // 状態ごとにまとめたサマリー行
+        const lines = buildCompatibilitySummary([{
+            slotKey: "frame",
+            partName: "Frame A",
+            status: "compatible",
+            reasons: [],
+            details: [{
+                label: "クランク軸規格",
+                status: "compatible",
+                specificationKey: "crank_spindle",
+                candidateValue: "hollowtech_ii",
+                selectedValue: "hollowtech_ii",
+            }],
+        }], categoryDisplayNames)
+
+        expect(lines[0]?.items[0]?.text).toBe(
+            "クランク軸規格: Shimano HOLLOWTECH II",
+        )
+    })
+
+    // 候補側の値が無い適合は、選択済み側の値を使う
+    it("適合の行は候補側が未登録なら選択済み側の値を示す", () => {
+        // 状態ごとにまとめたサマリー行
+        const lines = buildCompatibilitySummary([{
+            slotKey: "frame",
+            partName: "Frame A",
+            status: "compatible",
+            reasons: [],
+            details: [{
+                label: "ホイール径",
+                status: "compatible",
+                specificationKey: "wheel_diameter",
+                selectedValue: "700C",
+            }],
+        }], categoryDisplayNames)
+
+        expect(lines[0]?.items[0]?.text).toBe("ホイール径: 700C")
+    })
+
+    // 両側とも値を持たない適合は、規格名だけを表示する
+    it("適合の行に値が無ければ規格名だけを示す", () => {
+        // 状態ごとにまとめたサマリー行
+        const lines = buildCompatibilitySummary([{
+            slotKey: "frame",
+            partName: "Frame A",
+            status: "compatible",
+            reasons: [],
+            details: [{
+                label: "コラム径",
+                status: "compatible",
+            }],
+        }], categoryDisplayNames)
+
+        expect(lines[0]?.items[0]?.text).toBe("コラム径")
     })
 
     // 片側の値が未登録の未確認は、相手だけを行内に出し、値は詳細に回す

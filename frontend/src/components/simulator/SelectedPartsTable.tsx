@@ -1,4 +1,4 @@
-import {Layers} from "lucide-react"
+import {Layers, X} from "lucide-react"
 import {useMemo, useState} from "react"
 
 import {Badge} from "@/components/reui/badge"
@@ -53,6 +53,7 @@ type SelectedPartsTableProps = {
     sections?: GroupedBuildSection[] // 部位別に分類済みのカテゴリー・スロット一覧（省略時は自動算出）
     sectionMetrics?: BuildSectionMetrics // 部位別重量とスロット完了数（省略時は自動算出）
     onSlotChange: (slot: PartSlot) => void // 選択スロット切り替え処理
+    onRemovePart: (slotKey: string) => void // 指定スロットのパーツを解除する処理
 }
 
 // ReUI FrameとAccordionで構成した選択済みパーツ一覧
@@ -64,6 +65,7 @@ export function SelectedPartsTable({
     sections: providedSections,
     sectionMetrics: providedMetrics,
     onSlotChange,
+    onRemovePart,
 }: SelectedPartsTableProps) {
     const [slotFilterMode, setSlotFilterMode] =
         useState<SlotFilterMode>("all") // 表示スロットの絞り込み状態
@@ -279,34 +281,45 @@ export function SelectedPartsTable({
                                                                       part,
                                                                   )
                                                                 : null // フレームとフォークの重量内訳
+                                                        const canRemovePart =
+                                                            Boolean(part) &&
+                                                            !isBlocked // 解除ボタンを出せる選択済み行か
+                                                        const removeButtonLabel =
+                                                            `${category.displayName}${positionLabel ? `（${positionLabel}）` : ""}を解除` // 解除ボタンの読み上げ名
 
                                                         return (
-                                                            <button
+                                                            <div
                                                                 key={slot.key}
-                                                                type="button"
-                                                                data-slot="selected-part-item"
-                                                                data-slot-key={
-                                                                    slot.key
-                                                                }
-                                                                aria-current={
-                                                                    isActive
-                                                                        ? "true"
-                                                                        : undefined
-                                                                }
-                                                                onClick={() =>
-                                                                    onSlotChange(
-                                                                        slot,
-                                                                    )
-                                                                }
-                                                                className={cn(
-                                                                    "relative grid w-full cursor-pointer grid-cols-12 items-center gap-3 py-3 pr-4 pl-5 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                                                                    isActive &&
-                                                                        section.activeRowClass,
-                                                                    isBlocked &&
-                                                                        !isActive &&
-                                                                        "bg-muted/35",
-                                                                )}
+                                                                className="relative"
                                                             >
+                                                                <button
+                                                                    type="button"
+                                                                    data-slot="selected-part-item"
+                                                                    data-slot-key={
+                                                                        slot.key
+                                                                    }
+                                                                    aria-current={
+                                                                        isActive
+                                                                            ? "true"
+                                                                            : undefined
+                                                                    }
+                                                                    onClick={() =>
+                                                                        onSlotChange(
+                                                                            slot,
+                                                                        )
+                                                                    }
+                                                                    className={cn(
+                                                                        "relative grid w-full cursor-pointer grid-cols-12 items-center gap-3 py-3 pl-5 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                                                                        canRemovePart
+                                                                            ? "pr-12"
+                                                                            : "pr-4",
+                                                                        isActive &&
+                                                                            section.activeRowClass,
+                                                                        isBlocked &&
+                                                                            !isActive &&
+                                                                            "bg-muted/35",
+                                                                    )}
+                                                                >
                                                                 {/* 選択中行の左端縦線（FramePanel角丸で下端が削れないよう上下左に余白を確保） */}
                                                                 {isActive && (
                                                                     <span
@@ -531,7 +544,31 @@ export function SelectedPartsTable({
                                                                         </span>
                                                                     )}
                                                                 </div>
-                                                            </button>
+                                                                </button>
+
+                                                                {/* 選択済みパーツを1枠だけ解除するボタン */}
+                                                                {canRemovePart && (
+                                                                    <button
+                                                                        type="button"
+                                                                        data-slot="remove-part-button"
+                                                                        aria-label={
+                                                                            removeButtonLabel
+                                                                        }
+                                                                        title="選択を解除"
+                                                                        onClick={() =>
+                                                                            onRemovePart(
+                                                                                slot.key,
+                                                                            )
+                                                                        }
+                                                                        className="absolute top-1/2 right-2 z-10 flex size-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                                                                    >
+                                                                        <X
+                                                                            className="size-4"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                    </button>
+                                                                )}
+                                                            </div>
                                                         )
                                                     },
                                                 )

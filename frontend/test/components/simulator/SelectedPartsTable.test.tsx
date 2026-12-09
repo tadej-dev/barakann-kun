@@ -35,6 +35,7 @@ type TableOptions = {
     activeSlotKey?: string
     blockedCategoryKeys?: string[]
     onSlotChange?: (slot: PartSlot) => void
+    onRemovePart?: (slotKey: string) => void
 }
 
 // 選択済みパーツを指定して選択表を描画
@@ -49,6 +50,7 @@ function renderTable(
             selectedParts={selectedParts}
             blockedCategoryKeys={new Set(options.blockedCategoryKeys ?? [])}
             onSlotChange={options.onSlotChange ?? (() => {})}
+            onRemovePart={options.onRemovePart ?? (() => {})}
         />,
     )
 }
@@ -156,5 +158,70 @@ describe("SelectedPartsTable", () => {
         expect(within(row).getByText("付属品")).toBeTruthy()
         // 単品定価は合計に含めないため、参考値として示す
         expect(within(row).getByText(/30,000/)).toBeTruthy()
+    })
+
+    // 選択済みの行だけに解除ボタンを出し、押した枠を通知する
+    it("選択済みの行の解除ボタンで、その枠の解除を通知する", () => {
+        // 解除の通知先モック
+        const onRemovePart = vi.fn()
+        // 枠切り替えの通知先モック
+        const onSlotChange = vi.fn()
+        renderTable(
+            {
+                frame: createPart({
+                    id: 1,
+                    name: "Madone",
+                    brandName: "Trek",
+                    categoryKey: "frame",
+                    weight: 1133,
+                    price: 500000,
+                }),
+            },
+            {onRemovePart, onSlotChange},
+        )
+
+        // 選択済みのフレームだけが解除ボタンを持つ
+        const removeButtons = screen.getAllByRole("button", {
+            name: "フレームを解除",
+        })
+        // 未選択の枠には解除ボタンを出さない
+        expect(
+            document.querySelectorAll('[data-slot="remove-part-button"]'),
+        ).toHaveLength(1)
+        // キーボードで押せるネイティブボタンにする
+        expect(removeButtons[0]?.tagName).toBe("BUTTON")
+
+        fireEvent.click(removeButtons[0] as HTMLButtonElement)
+
+        expect(onRemovePart).toHaveBeenCalledTimes(1)
+        expect(onRemovePart).toHaveBeenCalledWith("frame")
+        // 解除ボタンは行の選択切り替えを起こさない
+        expect(onSlotChange).not.toHaveBeenCalled()
+    })
+
+    // 前輪・後輪のような位置付きの枠は、スロットキーをそのまま通知する
+    it("位置付きの枠の解除はスロットキーを通知する", () => {
+        // 解除の通知先モック
+        const onRemovePart = vi.fn()
+        renderTable(
+            {
+                "tire:front": createPart({
+                    id: 2,
+                    name: "GP5000",
+                    brandName: "Continental",
+                    categoryKey: "tire",
+                    weight: 280,
+                    price: 8000,
+                }),
+            },
+            {onRemovePart},
+        )
+
+        // 前輪タイヤの解除ボタン
+        const removeButton = screen.getByRole("button", {name: "タイヤ（前輪）を解除"})
+        fireEvent.click(removeButton)
+
+        // カテゴリーキーではなくスロットキーを通知する
+        expect(onRemovePart).toHaveBeenCalledWith("tire:front")
     })
 })

@@ -200,4 +200,29 @@ describe("useSimulatorController のlocalStorage復元", () => {
         expect(result.current.restoreWarning).toBe("")
     })
 
+    // 解除関数が指定した1枠だけを構成から消す
+    it("解除関数で指定した枠のパーツだけを解除する", async () => {
+        storeIncompatibleState()
+        // ホイール径が一致するフレームとホイール
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "frame", {wheel_diameter: "700C"}),
+            createPart(2, "wheel", {wheel_diameter: "700C"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        // 復元した2パーツのうち、ホイールだけを解除する
+        await waitFor(() => {
+            expect(Object.keys(result.current.selectedParts)).toHaveLength(2)
+        })
+        act(() => {
+            result.current.onRemovePart("wheel")
+        })
+
+        expect(Object.keys(result.current.selectedParts)).toEqual(["frame"])
+    })
+
 })
