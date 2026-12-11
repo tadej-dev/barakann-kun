@@ -47,5 +47,4 @@ opencode.json
 # Generated build and test output
 dist/
 coverage/
-.e2e/
 *.tsbuildinfo

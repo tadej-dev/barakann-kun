@@ -57,13 +57,14 @@ jobs:
       - run: npm run master:audit
 
   e2e-shard:
-    name: e2e (${{ matrix.project }})
+    name: e2e (${{ matrix.project }} ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         project: [chromium, mobile]
+        shard: [1, 2]
     defaults:
       run:
         working-directory: frontend
@@ -84,12 +85,12 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
       - run: npx playwright install --with-deps chromium
-      # APIとフロントをPlaywrightが起動し、E2E専用DBでプロジェクト別に並列実行
-      - run: CI=1 npm run e2e -- --project=${{ matrix.project }}
+      # APIとフロントをPlaywrightが起動し、E2E専用DBで4並列実行
+      - run: CI=1 npm run e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ matrix.project }}
+          name: playwright-report-${{ matrix.project }}-${{ matrix.shard }}
           path: |
             frontend/playwright-report
             frontend/test-results

@@ -14,7 +14,6 @@ export default defineConfig([
     "dist", // Viteのビルド結果
     "playwright-report", // PlaywrightのHTMLレポート
     "test-results", // Playwrightの失敗時成果物
-    ".e2e", // e2e.comの実行成果物
   ]),
 
   // TypeScript・React用の基本設定
@@ -37,9 +36,7 @@ export default defineConfig([
   {
     files: [
       "playwright.config.ts", // Playwrightの設定
-      "e2e.config.ts", // e2e.comの設定
       "test/e2e/**/*.ts", // E2Eのテスト・fixture・Page Object
-      "test/e2e-com/**/*.ts", // e2e.comのテスト
     ],
     languageOptions: {
       // E2EはNode上で動くため、Nodeのグローバル変数も許可

@@ -13,8 +13,8 @@ export default defineConfig({
   test: {
     // jsdomテスト終了後のDOM自動清掃を全テストへ適用
     setupFiles: ["./test/setup.ts"],
-    // Playwright・e2e.comのE2EテストをVitestの対象から外す
-    exclude: [...configDefaults.exclude, "test/e2e/**", "test/e2e-com/**"],
+    // Playwrightが実行するE2EテストをVitestの対象から外す
+    exclude: [...configDefaults.exclude, "test/e2e/**"],
     coverage: {
       provider: "v8",
       reporter: ["text", "text-summary"],
