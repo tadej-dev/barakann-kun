@@ -425,7 +425,7 @@ export function loadLocalConfigCollection(): LocalConfigCollection {
 
     // 旧形式データを移行できた場合は新しいキーへ保存して返す
     if (migrated) {
-        saveLocalConfigCollection(migrated.configs, migrated.order)
+        writeLocalConfigCollection(migrated.configs, migrated.order, false)
 
         return migrated
     }
@@ -433,10 +433,31 @@ export function loadLocalConfigCollection(): LocalConfigCollection {
     return emptyCollection()
 }
 
-// 構成一覧と並び順を保存する。保存できたかを返す
-export function saveLocalConfigCollection(
+// 同一タブ内のローカル構成購読者一覧
+const localConfigStoreListeners = new Set<() => void>()
+
+// useSyncExternalStore向けに参照安定性を保つキャッシュ
+type LocalConfigSnapshotCache = {
+    storage: Storage | null // 参照したlocalStorageインスタンス
+    raw: string | null // キャッシュ生成時の保存文字列
+    value: LocalConfigCollection // 返す構成一覧スナップショット
+}
+
+// 直近のローカル構成スナップショットキャッシュ
+let localConfigSnapshotCache: LocalConfigSnapshotCache | null = null
+
+// 同一タブ内のローカル構成購読者へ更新を通知
+export function notifyLocalConfigStore() {
+    for (const listener of localConfigStoreListeners) {
+        listener()
+    }
+}
+
+// 構成一覧と並び順をlocalStorageへ書き込み、必要時のみ購読者へ通知
+function writeLocalConfigCollection(
     configs: StoredConfig[],
     order: string[],
+    notify: boolean,
 ): boolean {
     const storage = getLocalStorage()
 
@@ -453,12 +474,129 @@ export function saveLocalConfigCollection(
 
     try {
         storage.setItem(COLLECTION_STORAGE_KEY, JSON.stringify(collection))
+        // 保存直後にスナップショット参照を最新へ更新
+        localConfigSnapshotCache = {
+            storage,
+            raw: readItem(storage, COLLECTION_STORAGE_KEY),
+            value: collection,
+        }
+
+        // レンダー外の明示保存時のみ購読者へ変更を通知
+        if (notify) {
+            notifyLocalConfigStore()
+        }
 
         return true
     } catch {
         // 容量超過などで書き込めない場合は、メモリ上の状態だけを維持
         return false
     }
+}
+
+// 構成一覧と並び順を保存し、保存できたかを返す
+export function saveLocalConfigCollection(
+    configs: StoredConfig[],
+    order: string[],
+): boolean {
+    return writeLocalConfigCollection(configs, order, true)
+}
+
+// 同一タブの保存と別タブのstorageイベントをまとめて購読
+export function subscribeLocalConfigStore(listener: () => void): () => void {
+    localConfigStoreListeners.add(listener)
+
+    // ブラウザ外では同一タブ購読の解除だけを返す
+    if (typeof window === "undefined") {
+        return () => {
+            localConfigStoreListeners.delete(listener)
+        }
+    }
+
+    // 別タブの保存や全消去で変更通知を転送
+    const handleStorage = (event: StorageEvent) => {
+        // 構成一覧の更新とStorage全体のclearのときだけ通知
+        if (event.key !== null && event.key !== COLLECTION_STORAGE_KEY) {
+            return
+        }
+
+        listener()
+    }
+
+    window.addEventListener("storage", handleStorage)
+
+    return () => {
+        localConfigStoreListeners.delete(listener)
+        window.removeEventListener("storage", handleStorage)
+    }
+}
+
+// useSyncExternalStore用に参照安定したローカル構成スナップショットを返す
+export function getLocalConfigStoreSnapshot(): LocalConfigCollection {
+    const storage = getLocalStorage() // 現在のlocalStorageインスタンス
+    const raw = storage ? readItem(storage, COLLECTION_STORAGE_KEY) : null // 保存済みJSON文字列
+
+    // 保存内容とStorage参照が前回と同一ならキャッシュ済みの参照を返す
+    if (
+        localConfigSnapshotCache &&
+        localConfigSnapshotCache.storage === storage &&
+        localConfigSnapshotCache.raw === raw
+    ) {
+        return localConfigSnapshotCache.value
+    }
+
+    // 現行キーに保存データがある場合は空配列も含めてそのまま読み込む
+    if (raw !== null) {
+        // 現行キーから読み込んだ構成一覧
+        const loaded = loadLocalConfigCollection()
+        // 空文字からの旧形式移行で書き換わった場合も含めた最新の保存文字列
+        const nextRaw = storage ? readItem(storage, COLLECTION_STORAGE_KEY) : null
+
+        localConfigSnapshotCache = {storage, raw: nextRaw, value: loaded}
+
+        return loaded
+    }
+
+    // 未初期化時は旧形式からの移行を試し、無ければ既定の「構成1」を用意
+    const migrated = loadLocalConfigCollection()
+
+    // 旧形式から移行できた場合は移行結果をキャッシュして返す
+    if (migrated.configs.length > 0) {
+        // 移行書き込み後の保存文字列
+        const nextRaw = storage ? readItem(storage, COLLECTION_STORAGE_KEY) : null
+
+        localConfigSnapshotCache = {storage, raw: nextRaw, value: migrated}
+
+        return migrated
+    }
+
+    // 初回表示用の既定構成
+    const initialConfig: StoredConfig = {
+        id: crypto.randomUUID(),
+        name: "構成1",
+        parts: [],
+    }
+    // 既定構成1件だけの初期一覧
+    const initialCollection: LocalConfigCollection = {
+        configs: [initialConfig],
+        order: [configItemKey(initialConfig.id)],
+    }
+
+    writeLocalConfigCollection(
+        initialCollection.configs,
+        initialCollection.order,
+        false,
+    )
+
+    // 書き込み失敗時も同一Storage・同一rawなら再生成しないようキャッシュ
+    const nextRaw = storage ? readItem(storage, COLLECTION_STORAGE_KEY) : null
+
+    localConfigSnapshotCache = {
+        storage,
+        raw: nextRaw,
+        value: initialCollection,
+    }
+
+    return initialCollection
 }
 
 // 別タブでの保存を検知し、呼び出し側の状態を最新へ追従させる
@@ -501,6 +639,8 @@ export function clearSimulatorState() {
         for (const storageKey of LEGACY_STORAGE_KEYS) {
             storage.removeItem(storageKey)
         }
+        localConfigSnapshotCache = null
+        notifyLocalConfigStore()
     } catch {
         // Storageへアクセスできない場合も、画面上のクリア処理は継続
     }

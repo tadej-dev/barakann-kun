@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from "react"
+import {useCallback, useMemo, useState} from "react"
 
 import {
     evaluatePartCompatibility,
@@ -7,7 +7,11 @@ import {
 import {getPartDisplayName} from "@/features/simulator/partDisplay"
 import {getPartSlots, type PartSlot} from "@/features/simulator/partSlots"
 import type {SelectedParts} from "@/features/simulator/simulatorTypes"
+import {useAutoClearNotice} from "@/hooks/useAutoClearNotice"
 import type {Part} from "@/types/part"
+
+// 置換メッセージを自動消去するまでの表示時間（ミリ秒）
+const REPLACEMENT_NOTICE_DURATION_MS = 5000
 
 type SelectPart = (
     part: Part,
@@ -29,11 +33,11 @@ export function useCandidatePartsSelection(
         removedPartNames: string[]
         unknownReasons: string[]
     } | null>(null)
-    // フレーム選択で自動解除した内容を短時間だけ伝えるメッセージ。
-    const [replacementNotice, setReplacementNotice] = useState<string | null>(null)
-    // 置換メッセージを消すタイマー
-    const replacementNoticeTimerRef =
-        useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    // フレーム選択で自動解除した内容を5秒間だけ伝える通知状態
+    const {
+        notice: replacementNotice,
+        showNotice: showReplacementNoticeMessage,
+    } = useAutoClearNotice(REPLACEMENT_NOTICE_DURATION_MS)
     // 選択中カテゴリーの前後スロット
     const categorySlots = useMemo(
         () => getPartSlots(activeSlot.categoryKey),
@@ -42,29 +46,12 @@ export function useCandidatePartsSelection(
 
     // 解除内容を5秒だけ表示し、連続操作時は最新の内容へ差し替える
     const showReplacementNotice = useCallback((removedPartNames: string[]) => {
-        // 前回のタイマーが残っていれば先に止める
-        if (replacementNoticeTimerRef.current) {
-            clearTimeout(replacementNoticeTimerRef.current)
-        }
-
-        setReplacementNotice(
+        showReplacementNoticeMessage(
             removedPartNames.length > 0
                 ? `${removedPartNames.join("、")}は規格が合わないため解除しました`
                 : "規格が合わないパーツを解除しました",
         )
-        replacementNoticeTimerRef.current = setTimeout(() => {
-            setReplacementNotice(null)
-            replacementNoticeTimerRef.current = undefined
-        }, 5000)
-    }, [])
-
-    // アンマウント時に保留中のタイマーを片付ける。
-    useEffect(() => () => {
-        // 画面破棄時に置換メッセージのタイマーを解放
-        if (replacementNoticeTimerRef.current) {
-            clearTimeout(replacementNoticeTimerRef.current)
-        }
-    }, [])
+    }, [showReplacementNoticeMessage])
 
     const requestSelection = useCallback((part: Part, selectBoth = false) => { // パーツ選択の互換判定と置換確認を行う
         const packageUnit = getPartPackageUnit(part) // パーツの販売単位(単品・前後ペア)

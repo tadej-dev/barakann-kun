@@ -1,6 +1,6 @@
+import {useQuery, useQueryClient} from "@tanstack/react-query"
 import {
     useCallback,
-    useEffect,
     useMemo,
     useReducer,
     useRef,
@@ -27,15 +27,15 @@ import {
     type ConfigId,
     type ConfigStates,
     type SelectedParts,
+    type SimulatorState,
 } from "@/features/simulator/simulatorTypes"
 import {
     createInitialSimulatorState,
     simulatorReducer,
+    type SimulatorAction,
 } from "@/features/simulator/simulatorReducer"
-import {
-    loadSimulatorState,
-    saveSimulatorState,
-} from "@/lib/simulator-storage"
+import {usePersistSimulatorState} from "@/features/simulator/hooks/usePersistSimulatorState"
+import {loadSimulatorState} from "@/lib/simulator-storage"
 import type {Category} from "@/types/category"
 import type {Part} from "@/types/part"
 
@@ -72,6 +72,7 @@ export type SimulatorController = {
     totalsBreakdown: TotalsBreakdown // 合計金額・完成重量の内訳
     changeCategory: (category: string) => void // カテゴリーを切り替える関数
     changeConfig: (configId: ConfigId) => void // 構成を切り替える関数
+    syncActiveConfigId: (configId: ConfigId) => void // 構成一覧の欠落時に選択構成IDを同期する関数
     restoreConfig: (config: SavedBuild) => Promise<void> // 保存構成を編集状態へ復元する関数
     changeSlot: (slot: PartSlot) => void // 選択枠を変更する関数
     clearConfig: (configId: ConfigId) => Promise<void> // 構成の選択内容を空にする関数
@@ -90,6 +91,133 @@ export type SimulatorController = {
 
 // 空の選択済みパーツ
 const EMPTY_SELECTED_PARTS: SelectedParts = {}
+// 候補パーツ未取得時に使う空配列（参照安定用）
+const EMPTY_PARTS: Part[] = []
+
+// シミュレーター本体と保存構成読み込みの世代をまとめる内部状態
+type ControllerReducerState = {
+    simulator: SimulatorState // 構成別の選択状態
+    selectionEpoch: number // 認証切替・構成フォールバック時に増やす世代番号
+    isConfigLoading: boolean // 保存構成の読み込み中フラグ
+    loadedConfigIds: string[] // 読み込み済みの構成ID一覧
+    savedBuildError: string // 保存構成読み込みのエラーメッセージ
+    restoreWarning: string // 復元した構成に残る非互換の警告
+}
+
+// コントローラー内部状態に対する操作
+type ControllerAction =
+    | SimulatorAction
+    | {
+    type: "resetSelection" // 認証切替や構成切替による選択状態と読み込み状態のリセット
+    configId: ConfigId // 切替先の構成ID
+    bumpEpoch: boolean // refを触れないレンダー起点のリセット時に世代番号を進めるか
+}
+    | {
+    type: "startConfigLoad" // 保存構成の読み込み開始
+    expectedEpoch: number // 開始時点の選択世代番号
+}
+    | {
+    type: "completeConfigLoad" // 保存構成の読み込み成功と復元反映
+    expectedEpoch: number // 開始時点の選択世代番号
+    configId: ConfigId // 復元対象の構成ID
+    parts: SelectedParts // 復元した選択済みパーツ
+    restoreWarning: string // 復元結果の非互換警告
+}
+    | {
+    type: "failConfigLoad" // 保存構成の読み込み失敗
+    expectedEpoch: number // 開始時点の選択世代番号
+    errorMessage: string // 画面へ表示するエラー理由
+}
+    | {
+    type: "setRestoreWarning" // localStorage復元結果の非互換警告を更新
+    warning: string // 画面へ表示する警告文
+}
+
+// 世代番号で古い読み込み応答を弾きつつ、シミュレーター本体状態を更新
+function controllerReducer(
+    state: ControllerReducerState,
+    action: ControllerAction,
+): ControllerReducerState {
+    switch (action.type) {
+        case "resetSelection":
+            return {
+                ...state,
+                simulator: simulatorReducer(state.simulator, {
+                    type: "changeConfig",
+                    configId: action.configId,
+                }),
+                selectionEpoch: action.bumpEpoch
+                    ? state.selectionEpoch + 1
+                    : state.selectionEpoch,
+                isConfigLoading: false,
+                savedBuildError: "",
+                restoreWarning: "",
+            }
+
+        case "startConfigLoad":
+            // 既に世代が進んでいれば古い開始要求を無視
+            if (action.expectedEpoch !== state.selectionEpoch) {
+                return state
+            }
+
+            return {
+                ...state,
+                isConfigLoading: true,
+                savedBuildError: "",
+            }
+
+        case "completeConfigLoad": {
+            // 取得中に認証や構成が切り替わっていれば古い復元結果を破棄
+            if (action.expectedEpoch !== state.selectionEpoch) {
+                return state
+            }
+
+            // 構成パーツの復元を反映した状態
+            const restoredSimulator = simulatorReducer(state.simulator, {
+                type: "restoreConfigSlot",
+                configId: action.configId,
+                parts: action.parts,
+            })
+
+            return {
+                ...state,
+                simulator: simulatorReducer(restoredSimulator, {
+                    type: "changeConfig",
+                    configId: action.configId,
+                }),
+                isConfigLoading: false,
+                restoreWarning: action.restoreWarning,
+                loadedConfigIds: state.loadedConfigIds.includes(action.configId)
+                    ? state.loadedConfigIds
+                    : [...state.loadedConfigIds, action.configId],
+            }
+        }
+
+        case "failConfigLoad":
+            // 取得中に認証や構成が切り替わっていれば古いエラーを破棄
+            if (action.expectedEpoch !== state.selectionEpoch) {
+                return state
+            }
+
+            return {
+                ...state,
+                isConfigLoading: false,
+                savedBuildError: action.errorMessage,
+            }
+
+        case "setRestoreWarning":
+            return {
+                ...state,
+                restoreWarning: action.warning,
+            }
+
+        default:
+            return {
+                ...state,
+                simulator: simulatorReducer(state.simulator, action),
+            }
+    }
+}
 
 // 保存構成のスロット情報を、取得済みパーツへ変換
 function restoreSavedBuildParts(
@@ -139,6 +267,7 @@ export function useSimulatorController({
                                            autoSaveEnabled,
                                        }: UseSimulatorControllerProps): SimulatorController {
     // UIからのイベントをReducer・API・キャッシュへ振り分ける唯一の窓口。
+    const queryClient = useQueryClient()
     const {status: authStatus, user} = useAuth()
     // ログイン中のユーザーID（未ログインはnull）
     const authUserId = authStatus === "authenticated"
@@ -162,18 +291,23 @@ export function useSimulatorController({
         storedPartIds.length === 0,
     )
     // localStorageのパーツ取得が終わるまで、ログイン後自動保存を開始しない。
-    const [restoreError, setRestoreError] = useState("") // localStorage復元のエラーメッセージ
-    const [restoreWarning, setRestoreWarning] = useState("") // 復元した構成に残る非互換の警告
-    const [isConfigLoading, setIsConfigLoading] = useState(false) // 保存構成の読み込み中フラグ
-    const [loadedConfigIds, setLoadedConfigIds] = useState<string[]>([]) // 読み込み済みの構成ID
-    const [savedBuildError, setSavedBuildError] = useState("") // 保存構成読み込みのエラーメッセージ
-    const savedBuildSelectionRequestRef = useRef(0) // 保存構成選択の実行番号（古い応答の破棄用）
-    const previousAuthUserIdRef = useRef(authUserId) // 直前の認証ユーザーID
+    const [prevAuthUserId, setPrevAuthUserId] = useState(authUserId) // 直前の認証ユーザーID
+    const savedBuildSelectionRequestRef = useRef(0) // 同一世代内の連続選択を区別する実行番号
     const partCacheRef = useRef(new Map<number, Part>()) // カテゴリー取得・保存構成取得で得たパーツをID単位で再利用
     const partRequestsRef = useRef(new Map<number, Promise<void>>()) // 複数カードの先読みが同じパーツを要求しても通信を共有
 
     // 未取得パーツだけを取得し、同じ構成への同時リクエストは共有
     const loadSavedBuildParts = useCallback((build: SavedBuild) => {
+        // QueryClient側のパーツキャッシュを取り込み、StrictModeや再マウント時も重複通信を防ぐ
+        for (const [, cachedParts] of queryClient.getQueriesData<Part[]>({
+            queryKey: ["parts"],
+        })) {
+            // キャッシュ配列が存在すればID別キャッシュへ補完
+            if (cachedParts) {
+                cacheParts(partCacheRef.current, cachedParts)
+            }
+        }
+
         // 追加構成カードの先読みと選択確定の両方から呼ばれるため、通信共有をここへ集約する。
         // 保存構成に含まれるパーツID（重複を除外）
         const partIds = Array.from(
@@ -218,7 +352,7 @@ export function useSimulatorController({
         return Promise.all(
             missingPartIds.map((partId) => partRequestsRef.current.get(partId)),
         ).then(() => undefined)
-    }, [])
+    }, [queryClient])
 
     // 構成カードへカーソルが移動した段階でパーツを先読み
     const prefetchSavedBuild = useCallback((build: SavedBuild) => {
@@ -230,159 +364,141 @@ export function useSimulatorController({
     // シミュレーターの状態管理
     // 規格判定の基準となるフレームから選択を開始する
     const initialCategory = "frame"
-    // 構成別の選択状態をReducerで管理
-    const [simulatorState, dispatch] = useReducer(
-        simulatorReducer,
+    // 構成別の選択状態と読み込み世代をReducerで一元管理
+    const [controllerState, dispatch] = useReducer(
+        controllerReducer,
         initialCategory,
-        (initialCategory) => {
-            // 初期状態
-            const initialState = createInitialSimulatorState(
-                initialCategory,
-            )
+        (category): ControllerReducerState => {
+            // 初期シミュレーター状態
+            const initialSimulator = createInitialSimulatorState(category)
 
-            // 保存状態が無ければ初期状態を返す
-            if (!storedState) {
-                return initialState
-            }
-
-            // localStorageに保存済みの選択構成がある場合だけ、アクティブ構成を引き継ぐ。
             return {
-                ...initialState,
-                activeConfigId: storedState.activeConfigId,
+                simulator: storedState
+                    ? {
+                        ...initialSimulator,
+                        activeConfigId: storedState.activeConfigId,
+                    }
+                    : initialSimulator,
+                selectionEpoch: 0,
+                isConfigLoading: false,
+                loadedConfigIds: [],
+                savedBuildError: "",
+                restoreWarning: "",
             }
         },
     )
     // Reducerを介してだけ状態を変更し、固定枠と追加構成の排他ルールを一か所で適用する。
 
+    const {
+        simulator: simulatorState,
+        selectionEpoch,
+        isConfigLoading,
+        loadedConfigIds,
+        savedBuildError,
+        restoreWarning,
+    } = controllerState
     // 選択中の構成ID・選択枠・構成別の選択状態
     const {activeConfigId, activeSlot, configs} = simulatorState
     // 選択中パーツのカテゴリーキー
     const {categoryKey: activeCategory} = activeSlot
 
-    // ユーザー変更時に前ユーザーの追加構成選択と読み込み途中の状態を破棄
-    useEffect(() => {
-        // 認証ユーザーが変わらない初回実行では、現在の構成をリセットしない。
-        if (previousAuthUserIdRef.current === authUserId) {
-            return
-        }
-
-        previousAuthUserIdRef.current = authUserId
-        savedBuildSelectionRequestRef.current += 1
-        setIsConfigLoading(false)
-        setSavedBuildError("")
-        setRestoreWarning("")
+    // 認証ユーザーが変わったら前ユーザーの読み込み状態と選択枠を破棄
+    if (prevAuthUserId !== authUserId) {
+        setPrevAuthUserId(authUserId)
         dispatch({
-            type: "changeConfig",
+            type: "resetSelection",
             configId: activeConfigId,
+            bumpEpoch: true,
         })
-    }, [activeConfigId, authUserId])
+    }
 
-    // 保存済みIDから最新のパーツ情報を復元
-    useEffect(() => {
-        // 保存状態がない、またはパーツIDが空なら復元用APIを呼ばない。
-        if (!storedState || storedPartIds.length === 0) {
-            return
-        }
+    // 保存済みIDの復元APIを呼ぶ必要があるか
+    const needsStoredPartsRestore = Boolean(storedState) && storedPartIds.length > 0
+    // 保存済みIDから最新のパーツ情報をTanStack Queryで取得
+    const restoredPartsQuery = useQuery({
+        queryKey: ["parts", "restore", storedPartIds],
+        queryFn: ({signal}) => fetchPartsByIds(storedPartIds, signal),
+        enabled: needsStoredPartsRestore,
+        staleTime: Infinity,
+    })
 
-        // 復元用パーツ取得を中断する制御
-        const controller = new AbortController()
-        // 復元対象の保存状態
-        const stateToRestore = storedState
+    // 初回復元パーツが揃ったら一度だけReducerへ反映
+    if (
+        needsStoredPartsRestore &&
+        storedState &&
+        !hasRestoredStoredParts &&
+        restoredPartsQuery.data
+    ) {
+        // パーツIDからパーツを引く対応表
+        const partsById = new Map(
+            restoredPartsQuery.data.map((part) => [part.id, part]),
+        )
+        // 保存されているすべての構成を復元した状態
+        const restoredConfigs = Object.fromEntries(
+            Object.entries(storedState.configs).map(
+                ([configId, selections]) => [
+                    configId,
+                    Object.fromEntries(
+                        Object.entries(selections).flatMap(
+                            ([slotKey, partId]) => {
+                                // 保存されたパーツIDに対応する最新パーツ
+                                const part = partsById.get(partId)
 
-        // 保存済みパーツを取得して構成を復元
-        async function restoreStoredParts() {
-            try {
-                // 取得した最新パーツ
-                const parts = await fetchPartsByIds(
-                    storedPartIds,
-                    controller.signal,
-                )
-                cacheParts(partCacheRef.current, parts)
-                // パーツIDからパーツを引く対応表
-                const partsById = new Map(
-                    parts.map((part) => [part.id, part]),
-                )
-                // 保存されているすべての構成を復元する
-                // 復元した構成別の選択状態
-                const restoredConfigs = Object.fromEntries(
-                    Object.entries(stateToRestore.configs).map(
-                        ([configId, selections]) => [
-                            configId,
-                            Object.fromEntries(
-                                Object.entries(selections).flatMap(
-                                    ([slotKey, partId]) => {
-                                        // 保存されたパーツIDに対応する最新パーツ
-                                        const part = partsById.get(partId)
-
-                                        return part?.categoryKey ===
-                                            getPartSlotCategoryKey(slotKey)
-                                            ? [[slotKey, part]]
-                                            : []
-                                    },
-                                ),
-                            ),
-                        ],
+                                return part?.categoryKey ===
+                                    getPartSlotCategoryKey(slotKey)
+                                    ? [[slotKey, part]]
+                                    : []
+                            },
+                        ),
                     ),
-                ) as ConfigStates
+                ],
+            ),
+        ) as ConfigStates
+        // 復元した構成に残る規格不一致の理由
+        const incompatibleReasons: string[] = []
 
-                // 復元した構成に残る規格不一致の理由
-                const incompatibleReasons: string[] = []
+        for (const configId of Object.keys(restoredConfigs)) {
+            // 古い構成もパーツを削除せず保持し、診断で非互換として示す
+            const issues = evaluateSelectedPartsCompatibility(
+                restoredConfigs[configId],
+            )
 
-                for (const configId of Object.keys(restoredConfigs)) {
-                    // 古い構成もパーツを削除せず保持し、診断で非互換として示す
-                    const issues = evaluateSelectedPartsCompatibility(
-                        restoredConfigs[configId],
-                    )
-
-                    for (const issue of issues) {
-                        // 規格が一致しない理由だけを画面表示用に集める
-                        if (issue.status === "incompatible") {
-                            incompatibleReasons.push(...issue.reasons)
-                        }
-                    }
-                }
-
-                dispatch({
-                    type: "restore",
-                    activeConfigId: stateToRestore.activeConfigId,
-                    configs: restoredConfigs,
-                })
-                // 非互換が残る場合は、構成を保持したまま理由を画面へ表示
-                // 非互換はパーツを残したうえで警告として示し、再読み込みの案内とは分ける
-                setRestoreWarning(incompatibleReasons.length > 0
-                    ? `保存済みの構成に規格が一致しないパーツがあります。比較画面で確認してください（${Array.from(new Set(incompatibleReasons)).join("、")}）`
-                    : "")
-                setRestoreError("")
-                setHasRestoredStoredParts(true)
-            } catch (error) {
-                // 中断されていなければ復元エラーを表示
-                if (!controller.signal.aborted) {
-                    setRestoreError(
-                        error instanceof Error
-                            ? error.message
-                            : "保存済み構成の復元に失敗しました",
-                    )
+            for (const issue of issues) {
+                // 規格が一致しない理由だけを画面表示用に集める
+                if (issue.status === "incompatible") {
+                    incompatibleReasons.push(...issue.reasons)
                 }
             }
         }
 
-        void restoreStoredParts()
-
-        return () => controller.abort()
-    }, [storedPartIds, storedState])
-
-    // 構成変更時の保存
-    useEffect(() => {
-        // localStorageの復元が終わるまでは保存しない
-        if (!hasRestoredStoredParts) {
-            return
-        }
-
-        saveSimulatorState({
-            activeConfigId,
-            configs,
+        dispatch({
+            type: "restore",
+            activeConfigId: storedState.activeConfigId,
+            configs: restoredConfigs,
         })
-    }, [activeConfigId, configs, hasRestoredStoredParts])
+        // 非互換が残る場合は構成を保持したまま理由を画面へ表示
+        dispatch({
+            type: "setRestoreWarning",
+            warning: incompatibleReasons.length > 0
+                ? `保存済みの構成に規格が一致しないパーツがあります。比較画面で確認してください（${Array.from(new Set(incompatibleReasons)).join("、")}）`
+                : "",
+        })
+        setHasRestoredStoredParts(true)
+    }
+
+    // localStorage復元のエラーメッセージ
+    const restoreError = needsStoredPartsRestore && restoredPartsQuery.error
+        ? restoredPartsQuery.error instanceof Error
+            ? restoredPartsQuery.error.message
+            : "保存済み構成の復元に失敗しました"
+        : ""
+
+    // 初回復元完了後の構成変更をlocalStorageへ永続化
+    usePersistSimulatorState({
+        enabled: hasRestoredStoredParts,
+        activeConfigId,
+        configs,
+    })
 
     // 現在構成の選択済みパーツ
     const selectedParts = configs[activeConfigId] ?? EMPTY_SELECTED_PARTS
@@ -432,95 +548,21 @@ export function useSimulatorController({
         : undefined
     // 解除対象がないときは候補表を通常表示し、あるときだけ解除導線を出す。
 
-    // カテゴリー別の候補パーツ
-    const [partsByCategory, setPartsByCategory] = useState<Record<string, Part[]>>({})
+    // 選択中カテゴリーの候補パーツをTanStack Queryで取得・キャッシュ
+    const categoryPartsQuery = useQuery({
+        queryKey: ["parts", "category", activeCategory],
+        queryFn: ({signal}) => fetchParts(activeCategory, signal),
+        enabled: Boolean(activeCategory) && !blockedCategoryKeys.has(activeCategory),
+        staleTime: Infinity,
+    })
 
-    // カテゴリー別のエラーメッセージ
-    const [partsErrorsByCategory, setPartsErrorsByCategory] = useState<Record<string, string>>({})
-
-    // 選択中カテゴリーの候補パーツを取得
-    useEffect(() => {
-        // カテゴリー未選択・他パーツに含まれる場合の終了処理
-        if (
-            !activeCategory ||
-            blockedCategoryKeys.has(activeCategory)
-        ) {
-            return
-        }
-
-        // 取得済みパーツの再利用
-        if (Object.hasOwn(partsByCategory, activeCategory)) {
-            // 同じカテゴリーを戻っても、既存の候補一覧を再取得しない。
-            return
-        }
-
-        // API通信の中断制御
-        const controller = new AbortController()
-
-        // 候補パーツの取得処理
-        async function loadParts() {
-            try {
-                // カテゴリー単位で取得し、取得済みデータはpartsByCategoryへ保存する。
-                const parts = await fetchParts(
-                    activeCategory,
-                    controller.signal,
-                )
-                cacheParts(partCacheRef.current, parts)
-
-                // 取得結果のカテゴリー別保存
-                setPartsByCategory((current) => ({
-                    ...current,
-                    [activeCategory]: parts,
-                }))
-
-                // 取得成功時のエラー削除
-                setPartsErrorsByCategory((current) => {
-                    const next = {...current}
-
-                    delete next[activeCategory]
-
-                    return next
-                })
-            } catch (error) {
-                // 通信中断以外のエラー処理
-                if (!controller.signal.aborted) {
-                    setPartsErrorsByCategory((current) => ({
-                        ...current,
-                        [activeCategory]:
-                            error instanceof Error
-                                ? error.message
-                                : "エラーが発生しました",
-                    }))
-                }
-            }
-        }
-
-        // 非同期処理の実行
-        void loadParts()
-
-        // カテゴリー変更・画面破棄時の通信中断
-        return () => controller.abort()
-    }, [activeCategory, blockedCategoryKeys, partsByCategory])
-
-    // 選択中カテゴリーの取得状態
-    const hasLoadedActiveCategory = Object.hasOwn(
-        partsByCategory,
-        activeCategory,
-    )
-    // 空配列と未取得を区別し、候補表のloading表示を正しく切り替える。
-
-    // 選択中カテゴリーの候補パーツ
-    const activeParts = partsByCategory[activeCategory] ?? []
-
-    // 選択中カテゴリーのエラーメッセージ
-    const partsError = partsErrorsByCategory[activeCategory] ?? ""
-
-    // 候補パーツの読み込み状態
-    const isLoadingParts =
-        Boolean(activeCategory) &&
-        !hasLoadedActiveCategory &&
-        !partsError
-    // エラーがある場合はloadingを解除し、再試行可能なエラー表示を優先する。
+    const activeParts = categoryPartsQuery.data ?? EMPTY_PARTS // 選択中カテゴリーの候補パーツ
+    const partsError = !categoryPartsQuery.isFetching && categoryPartsQuery.error // 選択中カテゴリーのエラー
+        ? categoryPartsQuery.error instanceof Error
+            ? categoryPartsQuery.error.message
+            : "エラーが発生しました"
+        : ""
+    const isLoadingParts = categoryPartsQuery.isFetching && !categoryPartsQuery.data // 未取得かつ通信中フラグ
 
     // 選択済みパーツの合計と内訳
     const totalsBreakdown = useMemo(
@@ -531,27 +573,35 @@ export function useSimulatorController({
     const {totalPrice, totalWeight} = totalsBreakdown
     // 合計値は現在の編集対象だけを元に計算し、固定枠・追加枠を混ぜない。
 
+    // 構成一覧に選択中構成が無くなった際の同期処理（refを触らず世代番号を進める）
+    const syncActiveConfigId = useCallback((configId: ConfigId) => {
+        dispatch({
+            type: "resetSelection",
+            configId,
+            bumpEpoch: true,
+        })
+    }, [])
+
     // 構成変更処理
     const changeConfig = useCallback((configId: ConfigId) => {
         // 構成切り替えで進行中の追加構成復元を無効化し、古い応答を受け付けない。
         savedBuildSelectionRequestRef.current += 1
-        setIsConfigLoading(false)
-        setSavedBuildError("")
-        // 構成を切り替えたら、前の構成の警告を残さない
-        setRestoreWarning("")
         dispatch({
-            type: "changeConfig",
+            type: "resetSelection",
             configId,
+            bumpEpoch: false,
         })
-    }, [dispatch])
+    }, [])
 
     // 保存済み構成のパーツを取得し、編集対象として読み込む
     const selectConfig = useCallback(async (config: SavedBuild) => {
-        // 保存構成選択の実行番号
-        const requestId = ++savedBuildSelectionRequestRef.current
+        const requestEpoch = selectionEpoch // 開始時点の選択世代番号
+        const requestId = ++savedBuildSelectionRequestRef.current // 同一世代内の実行番号
 
-        setIsConfigLoading(true)
-        setSavedBuildError("")
+        dispatch({
+            type: "startConfigLoad",
+            expectedEpoch: requestEpoch,
+        })
 
         try {
             await loadSavedBuildParts(config)
@@ -571,41 +621,28 @@ export function useSimulatorController({
                 restoredParts,
             ).find((candidate) => candidate.status === "incompatible")
 
-            // 非互換の理由があれば警告へ残し、無ければ前の警告を消す
-            setRestoreWarning(incompatibleIssue
-                ? `「${config.name}」に規格が一致しないパーツがあります。比較画面で確認してください（${incompatibleIssue.reasons.join("、")}）`
-                : "")
-
             dispatch({
-                type: "restoreConfigSlot",
+                type: "completeConfigLoad",
+                expectedEpoch: requestEpoch,
                 configId: config.id,
                 parts: restoredParts,
+                restoreWarning: incompatibleIssue
+                    ? `「${config.name}」に規格が一致しないパーツがあります。比較画面で確認してください（${incompatibleIssue.reasons.join("、")}）`
+                    : "",
             })
-            dispatch({
-                type: "changeConfig",
-                configId: config.id,
-            })
-            setLoadedConfigIds((current) => current.includes(config.id)
-                ? current
-                : [...current, config.id])
         } catch (error) {
-            // 最後に開始した選択でエラー内容があれば理由を表示
-            if (
-                requestId === savedBuildSelectionRequestRef.current &&
-                error instanceof Error
-            ) {
-                setSavedBuildError(error.message)
-            // 最後に開始した選択なら原因不明のエラーを表示
-            } else if (requestId === savedBuildSelectionRequestRef.current) {
-                setSavedBuildError("構成の読み込みに失敗しました")
-            }
-        } finally {
-            // 最後に開始した選択なら読み込み中表示を解除
+            // 最後に開始した選択なら読み込みエラーを反映
             if (requestId === savedBuildSelectionRequestRef.current) {
-                setIsConfigLoading(false)
+                dispatch({
+                    type: "failConfigLoad",
+                    expectedEpoch: requestEpoch,
+                    errorMessage: error instanceof Error
+                        ? error.message
+                        : "構成の読み込みに失敗しました",
+                })
             }
         }
-    }, [loadSavedBuildParts])
+    }, [loadSavedBuildParts, selectionEpoch])
 
     // 選択枠変更処理
     const changeSlot = useCallback((slot: PartSlot) => {
@@ -699,6 +736,7 @@ export function useSimulatorController({
         totalsBreakdown,
         changeCategory,
         changeConfig,
+        syncActiveConfigId,
         restoreConfig: selectConfig,
         changeSlot,
         clearConfig,

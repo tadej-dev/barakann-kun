@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react"
+import {cleanup, fireEvent, render as rtlRender, screen, waitFor} from "@testing-library/react"
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
 
 import {createSavedBuild, fetchSavedBuilds} from "@/api/savedBuilds"
@@ -11,6 +11,12 @@ import {
 } from "@/lib/local-config-sync"
 import {saveLocalConfigCollection} from "@/lib/simulator-storage"
 import {SimulatorPage} from "@/pages/SimulatorPage"
+import {createQueryWrapper} from "../helpers/queryWrapper"
+
+// 各テストに独立したQueryClientProviderを付けて画面を描画
+function render(ui: Parameters<typeof rtlRender>[0]) {
+    return rtlRender(ui, {wrapper: createQueryWrapper()})
+}
 
 // 画面の表示に必要な依存だけを差し替え、移行の配線を検証
 vi.mock("@/features/auth/useAuth", () => ({

@@ -1,6 +1,3 @@
-// ログアウト完了イベント
-export const AUTH_LOGGED_OUT_EVENT = "barakann:auth-logged-out"
-
 // 自動保存の確定依頼イベント
 export const AUTH_LOGOUT_FLUSH_EVENT = "barakann:logout-flush-autosave"
 

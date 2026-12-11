@@ -1,9 +1,21 @@
 // @vitest-environment jsdom
-import {act, cleanup, renderHook, waitFor} from "@testing-library/react"
+import {act, cleanup, renderHook as rtlRenderHook, waitFor} from "@testing-library/react"
 import {afterEach, describe, expect, it, vi} from "vitest"
 
 import * as configOrderApi from "@/api/configOrder"
 import {useConfigOrder} from "@/features/simulator/useConfigOrder"
+import {createQueryWrapper} from "../../helpers/queryWrapper"
+
+// 各テストに独立したQueryClientProviderを付けてフックを描画
+function renderHook<TResult, TProps>(
+    callback: (initialProps: TProps) => TResult,
+    options?: Parameters<typeof rtlRenderHook<TResult, TProps>>[1],
+) {
+    return rtlRenderHook(callback, {
+        wrapper: createQueryWrapper(),
+        ...options,
+    })
+}
 
 // 各テスト後にDOMとスパイを復元
 afterEach(() => {
@@ -114,5 +126,116 @@ describe("useConfigOrder", () => {
             expect(result.current.errorMessage).toBe("表示順の取得に失敗しました")
         })
         expect(result.current.order).toEqual([])
+    })
+
+    // 連続保存キューの途中でユーザーが変わった場合、後続の保留保存を送らないことを検証
+    it("保存キュー処理中にユーザーが変わると保留中の次保存を中断する", async () => {
+        vi.spyOn(configOrderApi, "fetchConfigOrder").mockResolvedValue([
+            "config:1",
+            "config:2",
+        ])
+        let resolveFirstSave!: (order: string[]) => void // 1回目の保存応答を解決する関数
+        const saveSpy = vi
+            .spyOn(configOrderApi, "saveConfigOrder")
+            .mockImplementationOnce(
+                () => new Promise((resolve) => {
+                    resolveFirstSave = resolve
+                }),
+            )
+            .mockResolvedValue(["config:1", "config:2"])
+
+        const {result, rerender} = renderHook(
+            ({userId}: {userId: string}) =>
+                useConfigOrder({
+                    enabled: true,
+                    userId,
+                    reloadKey: 1,
+                }),
+            {initialProps: {userId: "user-1"}},
+        )
+
+        await waitFor(() => {
+            expect(result.current.hasLoaded).toBe(true)
+        })
+
+        // 1回目の保存を開始し、完了前に2回目の保存をキューへ積む
+        let queuePromise!: Promise<string[]>
+        act(() => {
+            queuePromise = result.current.save(["config:2", "config:1"])
+            void result.current.save(["config:1", "config:2"])
+        })
+
+        // 1回目の完了前に別ユーザーへ切り替え
+        rerender({userId: "user-2"})
+        await waitFor(() => {
+            expect(result.current.hasLoaded).toBe(true)
+        })
+
+        // 1回目の保存応答を解決
+        await act(async () => {
+            resolveFirstSave(["config:2", "config:1"])
+            await queuePromise
+        })
+
+        // ユーザー切替後に保留中だった2回目の保存は送信されない
+        expect(saveSpy).toHaveBeenCalledTimes(1)
+    })
+
+    // 前ユーザーの保存通信中に別ユーザーが保存しても、新ユーザーの保存が取りこぼされないことを検証
+    it("前ユーザーの保存中に別ユーザーがsaveを呼んでも新ユーザーの並び順を保存する", async () => {
+        vi.spyOn(configOrderApi, "fetchConfigOrder").mockResolvedValue([
+            "config:1",
+            "config:2",
+        ])
+        let resolveUser1Save!: (order: string[]) => void // ユーザー1の保存応答を解決する関数
+        const saveSpy = vi
+            .spyOn(configOrderApi, "saveConfigOrder")
+            .mockImplementationOnce(
+                () => new Promise((resolve) => {
+                    resolveUser1Save = resolve
+                }),
+            )
+            .mockResolvedValueOnce(["config:2", "config:1"])
+
+        const {result, rerender} = renderHook(
+            ({userId}: {userId: string}) =>
+                useConfigOrder({
+                    enabled: true,
+                    userId,
+                    reloadKey: 1,
+                }),
+            {initialProps: {userId: "user-1"}},
+        )
+
+        await waitFor(() => {
+            expect(result.current.hasLoaded).toBe(true)
+        })
+
+        // ユーザー1の保存を開始（完了前に保留）
+        let user1Promise!: Promise<string[]>
+        act(() => {
+            user1Promise = result.current.save(["config:1", "config:2"])
+        })
+
+        // ユーザー2へ切り替えて読み込み完了後に保存を実行
+        rerender({userId: "user-2"})
+        await waitFor(() => {
+            expect(result.current.hasLoaded).toBe(true)
+        })
+
+        let user2Saved: string[] | undefined
+        await act(async () => {
+            user2Saved = await result.current.save(["config:2", "config:1"])
+        })
+
+        // ユーザー2の保存が独立したキューで実行・反映される
+        expect(saveSpy).toHaveBeenCalledTimes(2)
+        expect(user2Saved).toEqual(["config:2", "config:1"])
+        expect(result.current.order).toEqual(["config:2", "config:1"])
+
+        await act(async () => {
+            resolveUser1Save(["config:1", "config:2"])
+            await user1Promise
+        })
     })
 })

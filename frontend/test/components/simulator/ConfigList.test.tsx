@@ -5,6 +5,7 @@ import {cleanup, fireEvent, render, screen, waitFor, within} from "@testing-libr
 import type {SavedBuild} from "@/api/savedBuilds"
 import {ConfigList} from "@/components/simulator/ConfigList"
 import type {ConfigCollection} from "@/features/simulator/useConfigCollection"
+import {createQueryWrapper} from "../../helpers/queryWrapper"
 
 // テストごとに描画したDOMを破棄し、次のテストへ持ち越さない
 afterEach(cleanup)
@@ -104,6 +105,7 @@ function renderConfigList(
             onConfigPrefetch={() => {}}
             onClearConfig={() => {}}
         />,
+        {wrapper: createQueryWrapper()},
     )
 }
 

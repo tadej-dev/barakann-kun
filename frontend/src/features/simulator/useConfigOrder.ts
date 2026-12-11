@@ -1,198 +1,126 @@
-import {useCallback, useEffect, useRef, useState} from "react"
+import {useQuery, useQueryClient, type QueryClient} from "@tanstack/react-query"
+import {useCallback, useMemo, useRef, useState} from "react"
 
-import {
-    fetchConfigOrder,
-    saveConfigOrder,
-} from "@/api/configOrder"
+import {fetchConfigOrder, saveConfigOrder} from "@/api/configOrder"
 
 // useConfigOrderが受け取るオプション
 type UseConfigOrderOptions = {
-    enabled: boolean
-    userId: string | null
-    reloadKey?: number
+    enabled: boolean // ログイン時のみ有効化
+    userId: string | null // 対象の認証ユーザーID
+    reloadKey: number // 再取得を促す更新キー
 }
 
-// 固定構成だけでも一覧を安定させるため、読み込み前は空配列を使う
+// 保存待ちの並び順と対象スコープ
+type PendingOrderEntry = {
+    userId: string // 保存対象を操作したユーザーID
+    reloadKey: number // 保存対象の再取得キー
+    order: string[] // 保存待ちの表示順配列
+}
+
+// 実行中の保存キューと対象スコープ
+type ActiveSaveQueue = {
+    userId: string // キューを実行中のユーザーID
+    reloadKey: number // キューを実行中の再取得キー
+    promise: Promise<string[]> // 進行中の保存処理Promise
+}
+
+// 保存失敗時のエラー情報（ユーザー・再取得キー単位で分離）
+type SaveErrorState = {
+    message: string // 画面へ表示するエラー理由
+    userId: string | null // エラー発生時のユーザーID
+    reloadKey: number // エラー発生時の再取得キー
+}
+
+// 未取得・未ログイン時に返す空の表示順配列（参照安定用）
+const EMPTY_ORDER: string[] = []
+
+// 対象クエリキーが現在も有効に購読されているか判定（ユーザー切替・無効化・破棄を検知）
+function isQueryKeyActive(
+    client: QueryClient,
+    targetKey: readonly unknown[],
+): boolean {
+    // 対象キーに対応するクエリキャッシュ
+    const query = client.getQueryCache().find({
+        queryKey: targetKey,
+        exact: true,
+    })
+
+    return Boolean(
+        query?.observers.some((observer) => observer.options.enabled !== false),
+    )
+}
+
+// 構成の表示順を管理
 export function useConfigOrder({
     enabled,
     userId,
-    reloadKey = 0,
+    reloadKey,
 }: UseConfigOrderOptions) {
-    // order本体と「誰の・どのreloadKeyの結果か」を分けて、古い一覧を表示しない。
-    const [order, setOrder] = useState<string[]>([]) // 構成の表示順キー
-    const [hasLoaded, setHasLoaded] = useState(false) // 表示順の初回取得が完了したか
-    const [isLoading, setIsLoading] = useState(false) // 表示順の読み込み中フラグ
-    const [isSaving, setIsSaving] = useState(false) // 表示順の保存中フラグ
-    const [savingUserId, setSavingUserId] = useState<string | null>(null) // 表示順を保存中のユーザーID
-    const [errorMessage, setErrorMessage] = useState("") // 取得・保存のエラーメッセージ
-    const [errorUserId, setErrorUserId] = useState<string | null>(null) // エラーが発生したユーザーID
-    const [errorReloadKey, setErrorReloadKey] = useState<number | null>(null) // エラーが発生した再取得キー
-    const [loadedUserId, setLoadedUserId] = useState<string | null>(null) // 表示順を読み込んだユーザーID
-    const [loadedReloadKey, setLoadedReloadKey] = useState<number | null>(null) // 表示順を読み込んだ再取得キー
-    const currentUserIdRef = useRef(userId) // 非同期処理から最新のユーザーIDを参照するための記録
+    const queryClient = useQueryClient() // キャッシュ更新・再取得用のQueryClient
+    const isQueryEnabled = enabled && Boolean(userId) // 表示順取得を有効にする条件
+    // ユーザーIDと再取得キーでキャッシュ・エラーを分離するクエリキー
+    const queryKey = useMemo(
+        () => ["config-order", userId, reloadKey] as const,
+        [userId, reloadKey],
+    )
+    const [savingUserId, setSavingUserId] = useState<string | null>(null) // 保存中のユーザーID
+    const [saveError, setSaveError] = useState<SaveErrorState | null>(null) // 保存失敗時のエラー状態
     const saveRequestIdRef = useRef(0) // 表示順の保存実行番号（古い応答の破棄用）
-    const pendingOrderRef = useRef<string[] | null>(null) // 次に保存する表示順（保留中はnull）
-    const saveQueuePromiseRef = useRef<Promise<string[]> | null>(null) // 実行中の保存キュー
+    const pendingOrderRef = useRef<PendingOrderEntry | null>(null) // 次に保存する表示順（保留中はnull）
+    const saveQueueRef = useRef<ActiveSaveQueue | null>(null) // 実行中の保存キュー
 
-    // 最新のユーザーIDを非同期処理向けに記録
-    useEffect(() => {
-        currentUserIdRef.current = userId
-    }, [userId])
+    // ログイン後・構成追加後にD1の表示順をTanStack Queryで取得
+    const orderQuery = useQuery({
+        queryKey,
+        queryFn: ({signal}) => fetchConfigOrder(signal),
+        enabled: isQueryEnabled,
+    })
 
-    // 表示順を取得し、認証ユーザーの結果だけを反映
+    // 表示順を再取得し、認証ユーザーの結果だけを反映
     const reload = useCallback(async (
-        signal?: AbortSignal,
         options?: {preserveError?: boolean},
     ) => {
-        // 取得対象のユーザーID
-        const requestUserId = userId
+        // 保存失敗直後の復元ではエラー表示を消さずに最新順だけ取り直す
+        if (!options?.preserveError) {
+            setSaveError(null)
+        }
 
-        // 未ログイン時は前ユーザーの並び順を残さず、次のログイン時に再取得する。
-        if (!enabled || !requestUserId) {
-            setOrder([])
-            setHasLoaded(false)
-            setLoadedUserId(null)
-            setLoadedReloadKey(null)
-            setErrorMessage("")
-            setErrorUserId(null)
-            setErrorReloadKey(null)
-
+        // 未ログイン時は取得処理を行わない
+        if (!isQueryEnabled) {
             return
         }
 
-        setIsLoading(true)
+        await queryClient.refetchQueries({
+            queryKey,
+            exact: true,
+        })
+    }, [isQueryEnabled, queryClient, queryKey])
 
-        try {
-            // サーバーが返した表示順
-            const nextOrder = await fetchConfigOrder(signal)
-
-            // 取得中にログアウト・ユーザー切り替えが起きたレスポンスは適用しない。
-            if (
-                signal?.aborted ||
-                currentUserIdRef.current !== requestUserId
-            ) {
-                return
-            }
-
-            setOrder(nextOrder)
-            // ロールバック再取得時は保存失敗のエラー表示を消さずに残す
-            if (!options?.preserveError) {
-                setErrorMessage("")
-                setErrorUserId(null)
-                setErrorReloadKey(null)
-            }
-            setLoadedUserId(requestUserId)
-            setLoadedReloadKey(reloadKey)
-        } catch (error) {
-            // 中止・ユーザー切り替え後の応答を除き、現在のユーザーの失敗だけ表示
-            if (
-                !signal?.aborted &&
-                currentUserIdRef.current === requestUserId
-            ) {
-                setErrorMessage(
-                    error instanceof Error
-                        ? error.message
-                        : "構成の並び順の取得に失敗しました",
-                )
-                setErrorUserId(requestUserId)
-                setErrorReloadKey(reloadKey)
-            }
-        } finally {
-            // 中止・ユーザー切り替え後の応答を除き、読み込み中表示を解除
-            if (
-                !signal?.aborted &&
-                currentUserIdRef.current === requestUserId
-            ) {
-                setIsLoading(false)
-            }
-        }
-    }, [enabled, reloadKey, userId])
-
-    // ログイン後・構成追加後に表示順を取得
-    useEffect(() => {
-        // 取得対象のユーザーID
-        const requestUserId = userId
-
-        // 未ログイン時は取得処理を開始せず、進行中の保存結果も古いユーザーとして扱う。
-        if (!enabled || !requestUserId) {
-            saveRequestIdRef.current += 1
-            return
-        }
-
-        // 表示順取得を中断する制御
-        const controller = new AbortController()
-
-        // ログイン後・保存構成の追加後にD1の表示順を取得
-        async function load() {
-            try {
-                // サーバーが返した表示順
-                const nextOrder = await fetchConfigOrder(controller.signal)
-
-                // 画面が破棄された、またはユーザーが変わった場合は状態を更新しない。
-                if (
-                    controller.signal.aborted ||
-                    currentUserIdRef.current !== requestUserId
-                ) {
-                    return
-                }
-
-                setOrder(nextOrder)
-                setErrorMessage("")
-                setErrorUserId(null)
-                setErrorReloadKey(null)
-                setLoadedUserId(requestUserId)
-                setLoadedReloadKey(reloadKey)
-            } catch (error) {
-                // 中止・ユーザー切り替え後の応答を除き、現在のユーザーの失敗だけ表示
-                if (
-                    !controller.signal.aborted &&
-                    currentUserIdRef.current === requestUserId
-                ) {
-                    setErrorMessage(
-                        error instanceof Error
-                            ? error.message
-                            : "構成の並び順の取得に失敗しました",
-                    )
-                    setErrorUserId(requestUserId)
-                    setErrorReloadKey(reloadKey)
-                }
-            } finally {
-                // 中止・ユーザー切り替え後の応答を除き、読み込み完了を反映
-                if (
-                    !controller.signal.aborted &&
-                    currentUserIdRef.current === requestUserId
-                ) {
-                    setHasLoaded(true)
-                    setIsLoading(false)
-                }
-            }
-        }
-
-        void load()
-
-        return () => controller.abort()
-    }, [enabled, reloadKey, userId])
-
-    // ドラッグ操作をキューへまとめ、保存中の次の操作を破棄しない
+    // ドラッグ並び替えを直列化して保存し、最新順だけをサーバーへ送る
     const save = useCallback(async (nextOrder: string[]) => {
-        // 表示順の初期取得前に保存すると、未取得の項目を欠落させるため送信しない。
-        if (
-            !enabled ||
-            !userId ||
-            loadedUserId !== userId
-        ) {
-            return
+        const requestUserId = userId // 保存対象のユーザーID
+        const requestReloadKey = reloadKey // 保存開始時の再取得キー
+        const requestQueryKey = queryKey // 保存開始時のクエリキー
+
+        // 未ログインまたは初期取得完了前の表示順は保存しない
+        if (!isQueryEnabled || !requestUserId || !orderQuery.isSuccess) {
+            return nextOrder
         }
 
-        // 保存対象のユーザーID
-        const requestUserId = userId
-        // UIは先に並び替え、API保存はキューで後追いするためドラッグ操作を遅延させない。
-        setOrder(nextOrder)
-        pendingOrderRef.current = nextOrder
+        // 保存中は最新のドラッグ結果だけを保留し、古い途中順は上書きして間引く
+        pendingOrderRef.current = {
+            userId: requestUserId,
+            reloadKey: requestReloadKey,
+            order: nextOrder,
+        }
 
-        // 既存リクエストがある場合は最新のpendingOrderだけを後続処理へ渡す。
-        if (saveQueuePromiseRef.current) {
-            return saveQueuePromiseRef.current
+        // 同一ユーザー・同一再取得キーのキューが進行中なら既存チェーンへ合流
+        if (
+            saveQueueRef.current &&
+            saveQueueRef.current.userId === requestUserId &&
+            saveQueueRef.current.reloadKey === requestReloadKey
+        ) {
+            return saveQueueRef.current.promise
         }
 
         // 保留中の表示順を1件ずつ順に保存
@@ -202,56 +130,65 @@ export function useConfigOrder({
 
             while (
                 pendingOrderRef.current &&
-                currentUserIdRef.current === requestUserId
+                pendingOrderRef.current.userId === requestUserId &&
+                pendingOrderRef.current.reloadKey === requestReloadKey &&
+                isQueryKeyActive(queryClient, requestQueryKey)
             ) {
-                // pendingOrderが更新されている間だけ、最新の順序を順番に保存する。
-                // 連続ドラッグでは、APIへ送る直前の最新順を一件ずつ処理する。
-                const orderToSave = pendingOrderRef.current
+                // 連続ドラッグではAPIへ送る直前の最新順を1件ずつ処理
+                const orderToSave = pendingOrderRef.current.order
                 pendingOrderRef.current = null
                 // 保存の実行番号
                 const requestId = ++saveRequestIdRef.current
 
-                setIsSaving(true)
                 setSavingUserId(requestUserId)
-                setErrorMessage("")
-                setErrorUserId(null)
-                setErrorReloadKey(null)
+                setSaveError(null)
 
                 try {
                     const savedOrder = await saveConfigOrder(orderToSave)
 
-                    // 後から開始した保存やユーザー切り替えで、古い応答を画面へ戻さない。
+                    // 後から開始した保存やユーザー切り替えで古い応答を戻さない
                     if (
-                        currentUserIdRef.current === requestUserId &&
-                        saveRequestIdRef.current === requestId
+                        saveRequestIdRef.current === requestId &&
+                        isQueryKeyActive(queryClient, requestQueryKey)
                     ) {
-                        setOrder(savedOrder)
+                        queryClient.setQueryData<string[]>(
+                            requestQueryKey,
+                            savedOrder,
+                        )
                         lastSavedOrder = savedOrder
                     }
                 } catch (error) {
-                    // 並び順の競合・失敗後に古い順序を再送しないよう、待機中の値を破棄する。
-                    pendingOrderRef.current = null
+                    // await中に別ユーザーの保存が積まれる場合があるため最新参照を読み直す
+                    const latestPending =
+                        pendingOrderRef.current as PendingOrderEntry | null
+
+                    // 同一スコープの待機中順序だけ破棄し、別ユーザーの保留保存は消さない
+                    if (
+                        latestPending?.userId === requestUserId &&
+                        latestPending?.reloadKey === requestReloadKey
+                    ) {
+                        pendingOrderRef.current = null
+                    }
 
                     // 最後に開始した保存ならエラーを表示して表示順を取り直す
                     if (
-                        currentUserIdRef.current === requestUserId &&
-                        saveRequestIdRef.current === requestId
+                        saveRequestIdRef.current === requestId &&
+                        isQueryKeyActive(queryClient, requestQueryKey)
                     ) {
-                        setErrorMessage(
-                            error instanceof Error
+                        setSaveError({
+                            message: error instanceof Error
                                 ? error.message
                                 : "構成の並び順の保存に失敗しました",
-                        )
-                        setErrorUserId(requestUserId)
-                        setErrorReloadKey(reloadKey)
-                        await reload(undefined, {preserveError: true})
+                            userId: requestUserId,
+                            reloadKey: requestReloadKey,
+                        })
+                        await reload({preserveError: true})
                     }
 
                     throw error
                 } finally {
                     // 最後に開始した保存なら保存中表示を解除
                     if (saveRequestIdRef.current === requestId) {
-                        setIsSaving(false)
                         setSavingUserId(null)
                     }
                 }
@@ -260,46 +197,55 @@ export function useConfigOrder({
             return lastSavedOrder
         }
 
-        // queuePromiseを共有し、同時に発生したドラッグ操作が同じ保存チェーンへ合流する。
+        // 同一スコープの連続ドラッグ操作が合流できるようキュー情報を保持
         const queuePromise = processQueue()
-        saveQueuePromiseRef.current = queuePromise
+        const queueEntry: ActiveSaveQueue = {
+            userId: requestUserId,
+            reloadKey: requestReloadKey,
+            promise: queuePromise,
+        }
+        saveQueueRef.current = queueEntry
 
         void queuePromise.then(
             () => {
                 // 保存キューが完了したら参照を消す
-                if (saveQueuePromiseRef.current === queuePromise) {
-                    saveQueuePromiseRef.current = null
+                if (saveQueueRef.current === queueEntry) {
+                    saveQueueRef.current = null
                 }
             },
             () => {
                 // 保存キューが失敗しても参照を消す
-                if (saveQueuePromiseRef.current === queuePromise) {
-                    saveQueuePromiseRef.current = null
+                if (saveQueueRef.current === queueEntry) {
+                    saveQueueRef.current = null
                 }
             },
         )
 
         return queuePromise
-    }, [enabled, loadedUserId, reload, reloadKey, userId])
+    }, [isQueryEnabled, orderQuery.isSuccess, queryClient, queryKey, reload, reloadKey, userId])
 
-    // 現在のユーザー・再取得キーで読み込んだ表示順か
-    const hasCurrentUserData = enabled && Boolean(userId) &&
-        loadedUserId === userId && loadedReloadKey === reloadKey
-    // 現在のユーザー・再取得キーで発生したエラーか
-    const hasCurrentError = Boolean(errorMessage) &&
-        errorUserId === userId &&
-        errorReloadKey === reloadKey
+    // 現在のユーザー・再取得キーで発生した保存エラーか
+    const hasCurrentSaveError = Boolean(saveError) &&
+        saveError?.userId === userId &&
+        saveError?.reloadKey === reloadKey
+    // 画面へ表示する保存エラーまたは取得エラー（再取得中は古い取得エラーを隠す）
+    const errorMessage = hasCurrentSaveError
+        ? saveError!.message
+        : isQueryEnabled && !orderQuery.isFetching && orderQuery.isError
+            ? orderQuery.error instanceof Error
+                ? orderQuery.error.message
+                : "構成の並び順の取得に失敗しました"
+            : ""
 
     return {
-        // 取得対象と一致しないデータは、認証切り替え直後の一時表示として公開しない。
-        errorMessage: hasCurrentError ? errorMessage : "",
-        hasLoaded: hasCurrentUserData && hasLoaded,
-        isLoading: enabled && (
-            isLoading ||
-            (!hasCurrentUserData && !hasCurrentError)
+        errorMessage,
+        hasLoaded: isQueryEnabled && orderQuery.isSuccess,
+        isLoading: isQueryEnabled && (
+            orderQuery.isFetching ||
+            (!orderQuery.isSuccess && !orderQuery.isError)
         ),
-        isSaving: hasCurrentUserData && isSaving && savingUserId === userId,
-        order: hasCurrentUserData ? order : [],
+        isSaving: isQueryEnabled && orderQuery.isSuccess && savingUserId === userId,
+        order: isQueryEnabled ? (orderQuery.data ?? EMPTY_ORDER) : EMPTY_ORDER,
         reload,
         save,
     }
