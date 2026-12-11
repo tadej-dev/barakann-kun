@@ -30,5 +30,5 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": ["src", "test"],
-  "exclude": ["test/e2e"]
+  "exclude": ["test/e2e", "test/e2e-com"]
 }

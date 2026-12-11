@@ -40,13 +40,18 @@ function isSeriousImpact(impact: string | null | undefined): boolean {
     return SERIOUS_IMPACTS.has(impact)
 }
 
+// AxeBuilderが受け取るPage型（playwright-coreの複数バージョン共存時の型差分を吸収）
+type AxePage = ConstructorParameters<typeof AxeBuilder>[0]["page"]
+
 // 現在の画面に重大なアクセシビリティ違反が無いことを確認
 async function expectNoSeriousViolations(
     page: Page,
     label: string,
 ): Promise<void> {
     // axeで現在の画面を解析
-    const results = await new AxeBuilder({ page }).analyze()
+    const results = await new AxeBuilder({
+        page: page as unknown as AxePage,
+    }).analyze()
     // 影響度が重大以上の違反だけ残す
     const seriousViolations = results.violations.filter((violation) =>
         isSeriousImpact(violation.impact))
