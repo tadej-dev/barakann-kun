@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useRef, useState} from "react"
+import {useCallback, useRef, useState} from "react"
 
 import {fetchConfigOrder} from "@/api/configOrder"
 import {fetchSavedBuilds} from "@/api/savedBuilds"
@@ -7,6 +7,7 @@ import {
     type LogoutFlushDetail,
 } from "@/features/auth/authEvents"
 import {useAuth} from "@/features/auth/useAuth"
+import {useAbortableTask} from "@/hooks/useAbortableTask"
 import {saveServerSnapshotToLocal} from "@/lib/local-config-sync"
 
 // ダイアログ状態（idleは非表示）
@@ -62,14 +63,8 @@ export function useLogoutWithSave() {
     const [status, setStatus] = useState<LogoutSaveStatus>("idle") // ダイアログの状態
     const [errorMessage, setErrorMessage] = useState("") // 失敗時に表示するメッセージ
     const [failureKind, setFailureKind] = useState<LogoutFailureKind>(null) // 失敗の種類
-    const runIdRef = useRef(0) // 実行番号（古い結果の破棄用）
-    const controllerRef = useRef<AbortController | null>(null) // 進行中の保存処理を中断する制御
+    const {startTask, abortTask} = useAbortableTask() // 保存・ログアウト処理の中断制御
     const isLogoutActionInFlightRef = useRef(false) // ログアウト単独実行の二重実行ガード
-
-    // 画面を離れるときは進行中の処理を中断する
-    useEffect(() => () => {
-        controllerRef.current?.abort()
-    }, [])
 
     // 保存できたらログアウトし、失敗したら選択肢を出す
     const saveAndLogout = useCallback(async () => {
@@ -78,14 +73,8 @@ export function useLogoutWithSave() {
             return
         }
 
-        controllerRef.current?.abort()
-
-        const controller = new AbortController() // 保存処理を中断する制御
-        const runId = ++runIdRef.current // 保存処理の実行番号
-        const isCurrent = () => // 中断・再実行されていないか判定する関数
-            runIdRef.current === runId && !controller.signal.aborted
-
-        controllerRef.current = controller
+        // 既存処理を中断して新しい実行ハンドルを取得
+        const {signal, isCurrent} = startTask()
 
         // 未ログイン時は、そのままログアウトする
         if (!user) {
@@ -99,7 +88,7 @@ export function useLogoutWithSave() {
 
         try {
             // 直前の編集を確定できたかを確認する
-            const flushed = await flushPendingAutoSave(controller.signal)
+            const flushed = await flushPendingAutoSave(signal)
 
             // キャンセル・再実行されていたら、この結果は捨てる
             if (!isCurrent()) {
@@ -118,8 +107,8 @@ export function useLogoutWithSave() {
 
             // サーバーに保存済みの構成と表示順
             const [builds, order] = await Promise.all([
-                fetchSavedBuilds(controller.signal),
-                fetchConfigOrder(controller.signal),
+                fetchSavedBuilds(signal),
+                fetchConfigOrder(signal),
             ])
 
             // 中断・再実行されていたら取得結果を反映しない
@@ -177,17 +166,15 @@ export function useLogoutWithSave() {
                 ? error.message
                 : "構成の保存に失敗しました")
         }
-    }, [status, user, logout])
+    }, [logout, startTask, status, user])
 
     // 進行中の処理を中断し、保存をあきらめてダイアログを閉じる
     const cancel = useCallback(() => {
-        runIdRef.current += 1
-        controllerRef.current?.abort()
-        controllerRef.current = null
+        abortTask()
         setStatus("idle")
         setErrorMessage("")
         setFailureKind(null)
-    }, [])
+    }, [abortTask])
 
     // 保存せずにログアウト
     const skipSaveAndLogout = useCallback(async () => {
@@ -223,7 +210,8 @@ export function useLogoutWithSave() {
             return
         }
 
-        const runId = ++runIdRef.current
+        // キャンセル検知用の実行ハンドルを取得
+        const {isCurrent} = startTask()
         isLogoutActionInFlightRef.current = true
         setStatus("saving")
         setErrorMessage("")
@@ -233,7 +221,7 @@ export function useLogoutWithSave() {
             const loggedOut = await logout()
 
             // 実行中にキャンセルされていれば結果を画面へ反映しない
-            if (runIdRef.current !== runId) {
+            if (!isCurrent()) {
                 return
             }
 
@@ -252,7 +240,7 @@ export function useLogoutWithSave() {
         } finally {
             isLogoutActionInFlightRef.current = false
         }
-    }, [logout])
+    }, [logout, startTask])
 
     // 失敗の種類に応じて再試行する
     const retry = useCallback(async () => {

@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from "react"
+import {useRef, useState} from "react"
 
 import type {SavedBuild} from "@/api/savedBuilds"
 import {toSavedBuildParts} from "@/features/saved-builds/savedBuildMapper"
@@ -65,20 +65,15 @@ export function useConfigListController({
 
     const [dialog, setDialog] = useState<DialogState | null>(null) // 表示中のダイアログ（非表示はnull）
     const [selectedConfigIds, setSelectedConfigIds] = useState<string[]>([]) // 一括削除で選択した構成ID
-    const previousAuthUserIdRef = useRef(authUserId) // 直前の認証ユーザーID
+    const [prevAuthUserId, setPrevAuthUserId] = useState(authUserId) // 直前の認証ユーザーID
     const isSubmittingRef = useRef(false) // ダイアログ確定処理の同期的な二重送信ガード
 
-    // 認証ユーザーが変わったら、前ユーザーの操作対象とダイアログを破棄
-    useEffect(() => {
-        // 認証ユーザーが変わっていなければ何もしない
-        if (previousAuthUserIdRef.current === authUserId) {
-            return
-        }
-
-        previousAuthUserIdRef.current = authUserId
+    // 認証ユーザーが変わったら前ユーザーの操作対象とダイアログを破棄
+    if (prevAuthUserId !== authUserId) {
+        setPrevAuthUserId(authUserId)
         setSelectedConfigIds([])
         setDialog(null)
-    }, [authUserId])
+    }
 
     // いずれかの通信中は、名前変更・削除・ドラッグ保存を同時に実行させない。
     const isOperating = configsOperation !== null ||

@@ -63,9 +63,9 @@ export function useConfigAutoSave({
     const pendingRef = useRef(false) // 保存中に変更があったか
     const fingerprintRef = useRef("") // 最後に保存した内容の指紋
     const failedFingerprintRef = useRef("") // 最後に保存へ失敗した内容の指紋
-    const currentConfigIdRef = useRef(activeConfigId) // 非同期処理から最新の構成IDを参照するための記録
     const [revision, setRevision] = useState(0) // 保存完了後に自動保存を再評価するための更新番号
-    const latestRef = useRef({ // 非同期処理から最新の状態を参照するためのref
+    const latestRef = useRef({ // 非同期処理から最新の状態と構成IDを参照するためのref
+        activeConfigId,
         configs,
         selectedParts,
         autoSaveEnabled,
@@ -73,14 +73,10 @@ export function useConfigAutoSave({
         isConfigLoading,
     })
 
-    // 最新の構成IDを非同期処理向けに記録
-    useEffect(() => {
-        currentConfigIdRef.current = activeConfigId
-    }, [activeConfigId])
-
-    // 最新の保存対象を非同期処理向けに記録
+    // 最新の構成IDと保存対象を非同期処理向けに記録
     useEffect(() => {
         latestRef.current = {
+            activeConfigId,
             configs,
             selectedParts,
             autoSaveEnabled,
@@ -88,6 +84,7 @@ export function useConfigAutoSave({
             isConfigLoading,
         }
     }, [
+        activeConfigId,
         configs,
         selectedParts,
         autoSaveEnabled,
@@ -103,7 +100,7 @@ export function useConfigAutoSave({
     ): Promise<boolean> => { // 編集中の構成を保存し、成功したかを返す
         const latest = latestRef.current // 保存時点の最新状態
         const config = overrideTarget?.config ?? latest.configs.find(
-            (candidate) => candidate.id === currentConfigIdRef.current,
+            (candidate) => candidate.id === latest.activeConfigId,
         ) // 保存対象の構成
 
         // 対象構成が無ければ保存しない
@@ -215,7 +212,7 @@ export function useConfigAutoSave({
 
             // 編集中の構成
             const config = latest.configs.find((candidate) =>
-                candidate.id === currentConfigIdRef.current)
+                candidate.id === latest.activeConfigId)
 
             // 対象構成が無い場合は保存できない
             if (!config) {

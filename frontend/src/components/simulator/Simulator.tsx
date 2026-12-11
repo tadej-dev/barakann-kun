@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef} from "react"
+import {useMemo} from "react"
 
 import {CandidatePartsTable} from "@/components/simulator/candidate-parts/CandidatePartsTable"
 import {ConfigList} from "@/components/simulator/ConfigList"
@@ -9,6 +9,7 @@ import {
     calculateBuildSectionMetrics,
     groupCategoriesIntoSections,
 } from "@/features/simulator/buildSections"
+import {useAutoLoadActiveConfig} from "@/features/simulator/hooks/useAutoLoadActiveConfig"
 import {useConfigAutoSave} from "@/features/simulator/useConfigAutoSave"
 import {useConfigCollection} from "@/features/simulator/useConfigCollection"
 import {
@@ -39,8 +40,18 @@ export function Simulator({
     const collection = useConfigCollection({
         savedBuildsReloadKey,
         activeConfigId: controller.activeConfigId,
-        onConfigChange: controller.changeConfig,
     })
+
+    // 削除などで選択中の構成が一覧から消えた場合は先頭の構成へ同期
+    if (
+        collection.isConfigListReady &&
+        collection.orderedConfigs.length > 0 &&
+        !collection.orderedConfigs.some(
+            (config) => config.id === controller.activeConfigId,
+        )
+    ) {
+        controller.syncActiveConfigId(collection.orderedConfigs[0]!.id)
+    }
 
     const activeConfig = collection.orderedConfigs.find(
         (config) => config.id === controller.activeConfigId,
@@ -48,32 +59,13 @@ export function Simulator({
     const isActiveConfigLoaded = controller.isConfigLoaded(
         controller.activeConfigId,
     ) // 選択中構成を読み込み済みか
-    const selectConfig = controller.selectConfig // 構成読み込み関数（毎レンダーのオブジェクト生成による再実行を防ぐ）
-    const attemptedLoadConfigIdRef = useRef<string | null>(null) // 自動復元を試行済みの構成ID（失敗時の無限リトライ防止）
-
-    useEffect(() => {
-        // 読み込み完了または構成未選択になったら試行記録をリセット
-        if (isActiveConfigLoaded || !activeConfig) {
-            attemptedLoadConfigIdRef.current = null
-            return
-        }
-
-        // 一覧準備前または対象構成の自動復元を試行済みなら再実行しない
-        if (
-            !collection.isConfigListReady ||
-            attemptedLoadConfigIdRef.current === activeConfig.id
-        ) {
-            return
-        }
-
-        attemptedLoadConfigIdRef.current = activeConfig.id
-        void selectConfig(activeConfig)
-    }, [
+    // 一覧準備完了後に未読込の選択中構成を一度だけ自動復元
+    useAutoLoadActiveConfig({
         activeConfig,
-        collection.isConfigListReady,
+        isConfigListReady: collection.isConfigListReady,
         isActiveConfigLoaded,
-        selectConfig,
-    ])
+        selectConfig: controller.selectConfig,
+    })
 
     // 選択中のパーツと保存内容を自動同期
     useConfigAutoSave({

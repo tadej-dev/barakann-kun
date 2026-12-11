@@ -253,13 +253,39 @@ describe("useLocalConfigCollection", () => {
         }
     })
 
-    // ログイン時はローカルの内容を扱わない
-    it("ログイン時はローカルの内容を返さない", () => {
+    // ログイン時はローカルの内容を扱わず、空の保存領域へ既定構成も書き込まない
+    it("ログイン時はローカルの内容を返さず保存領域も書き換えない", () => {
         const {result} = renderHook(() =>
             useLocalConfigCollection({enabled: false}))
 
         expect(result.current.builds.builds).toEqual([])
         expect(result.current.order.order).toEqual([])
+        expect(window.localStorage.getItem("barakann-config-collection-v2"))
+            .toBeNull()
+    })
+
+    // reloadが直接書き換えられた保存領域の最新内容を画面状態へ反映
+    it("reloadで直接書き換えられたlocalStorageの内容を反映する", async () => {
+        const {result} = renderHook(() =>
+            useLocalConfigCollection({enabled: true}))
+
+        window.localStorage.setItem(
+            "barakann-config-collection-v2",
+            JSON.stringify({
+                configs: [{
+                    id: "config-reloaded",
+                    name: "再読込構成",
+                    parts: [],
+                }],
+                order: ["config:config-reloaded"],
+            }),
+        )
+
+        await act(async () => {
+            await result.current.builds.reload()
+        })
+
+        expect(result.current.builds.builds[0]?.name).toBe("再読込構成")
     })
 
     // 別タブの変更を一覧へ反映

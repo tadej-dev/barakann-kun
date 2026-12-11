@@ -1,9 +1,21 @@
 // @vitest-environment jsdom
-import {act, cleanup, renderHook, waitFor} from "@testing-library/react"
+import {act, cleanup, renderHook as rtlRenderHook, waitFor} from "@testing-library/react"
 import {afterEach, describe, expect, it, vi} from "vitest"
 
 import * as savedBuildsApi from "@/api/savedBuilds"
 import {useSavedBuilds} from "@/features/saved-builds/useSavedBuilds"
+import {createQueryWrapper} from "../../helpers/queryWrapper"
+
+// 各テストに独立したQueryClientProviderを付けてフックを描画
+function renderHook<TResult, TProps>(
+    callback: (initialProps: TProps) => TResult,
+    options?: Parameters<typeof rtlRenderHook<TResult, TProps>>[1],
+) {
+    return rtlRenderHook(callback, {
+        wrapper: createQueryWrapper(),
+        ...options,
+    })
+}
 
 // テスト用の保存構成データを作成
 function createBuild(id: string, name: string, version = 1): savedBuildsApi.SavedBuild {
@@ -130,5 +142,56 @@ describe("useSavedBuilds", () => {
             expect(result.current.errorMessage).toBe("一覧の取得に失敗しました")
         })
         expect(result.current.builds).toEqual([])
+    })
+
+    // 作成通信中に別ユーザーへ切り替わっても、前ユーザーの作成結果が混入しないことを検証
+    it("create通信中にユーザーが変わっても別ユーザーの一覧を汚染しない", async () => {
+        const user1Build = createBuild("11111111-1111-4111-8111-111111111111", "ユーザー1構成")
+        const user2Build = createBuild("22222222-2222-4222-8222-222222222222", "ユーザー2構成")
+        const lateCreated = createBuild("33333333-3333-4333-8333-333333333333", "遅延作成構成")
+        let fetchCount = 0 // ユーザー切替ごとの一覧取得回数
+        let resolveCreate!: (build: savedBuildsApi.SavedBuild) => void // 作成応答の解決関数
+
+        vi.spyOn(savedBuildsApi, "fetchSavedBuilds").mockImplementation(async () => {
+            fetchCount += 1
+
+            return fetchCount === 1 ? [user1Build] : [user2Build]
+        })
+        vi.spyOn(savedBuildsApi, "createSavedBuild").mockImplementation(
+            () => new Promise((resolve) => {
+                resolveCreate = resolve
+            }),
+        )
+
+        const {result, rerender} = renderHook(
+            ({userId}: {userId: string}) =>
+                useSavedBuilds({enabled: true, userId}),
+            {initialProps: {userId: "user-1"}},
+        )
+
+        await waitFor(() => {
+            expect(result.current.builds).toEqual([user1Build])
+        })
+
+        // ユーザー1で作成を開始（未完了のまま保留）
+        let createPromise!: Promise<savedBuildsApi.SavedBuild>
+        act(() => {
+            createPromise = result.current.create("遅延作成構成", [])
+        })
+
+        // 作成完了前にユーザー2へ切り替え
+        rerender({userId: "user-2"})
+        await waitFor(() => {
+            expect(result.current.builds).toEqual([user2Build])
+        })
+
+        // ユーザー1の作成応答が遅延到着
+        await act(async () => {
+            resolveCreate(lateCreated)
+            await createPromise
+        })
+
+        // ユーザー2の一覧にはユーザー1の作成結果が混入しない
+        expect(result.current.builds).toEqual([user2Build])
     })
 })

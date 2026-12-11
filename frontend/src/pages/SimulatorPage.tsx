@@ -1,34 +1,37 @@
-import {useEffect, useRef, useState} from "react"
+import {useQuery} from "@tanstack/react-query"
+import {useMemo, useState} from "react"
 
 import {fetchCategories} from "@/api/categories"
-import {Simulator} from "@/components/simulator/Simulator"
-import {SavedBuildMigrationDialog} from "@/components/simulator/SavedBuildMigrationDialog"
-import {Button} from "@/components/ui/button"
-import {AUTH_LOGGED_OUT_EVENT} from "@/features/auth/authEvents"
-import {
-    clearLocalMigrationIncomplete,
-    markLocalMigrationIncomplete,
-} from "@/lib/local-config-sync"
-import {useAuth} from "@/features/auth/useAuth"
-import {GoogleIcon} from "@/features/auth/GoogleIcon"
 import {
     MAX_SAVED_BUILDS,
     createSavedBuild,
     deleteSavedBuild,
     fetchSavedBuilds,
+    type SavedBuild,
 } from "@/api/savedBuilds"
+import {SavedBuildMigrationDialog} from "@/components/simulator/SavedBuildMigrationDialog"
+import {Simulator} from "@/components/simulator/Simulator"
+import {Button} from "@/components/ui/button"
+import {GoogleIcon} from "@/features/auth/GoogleIcon"
+import {useAuth} from "@/features/auth/useAuth"
+import {useAsyncScopeGuard} from "@/hooks/useAsyncScopeGuard"
+import {useConsumeUrlSearchParam} from "@/hooks/useConsumeUrlSearchParam"
 import {
     buildMigrationPlan,
     canMigrateForAccount,
+    clearLocalMigrationIncomplete,
     intersectSelectableIds,
     loadLocalOrigin,
+    markLocalMigrationIncomplete,
     saveLocalOrigin,
     selectMigrationTargets,
 } from "@/lib/local-config-sync"
-import type {SavedBuild} from "@/api/savedBuilds"
 import {loadLocalConfigCollection} from "@/lib/simulator-storage"
-import type {MigrationPlan} from "@/lib/local-config-sync"
 import type {Category} from "@/types/category"
+
+const EMPTY_CATEGORIES: Category[] = [] // カテゴリー未取得時に使う空配列（参照安定用）
+const EMPTY_SELECTED_IDS: string[] = [] // 移行対象未選択時に使う空配列（参照安定用）
+const EMPTY_SERVER_CONFIGS: SavedBuild[] = [] // サーバー構成未取得時に使う空配列（参照安定用）
 
 // シミュレーター画面
 export function SimulatorPage() {
@@ -39,34 +42,16 @@ export function SimulatorPage() {
         user,
     } = useAuth()
 
-    // Googleの同意画面でキャンセルされた通知を一度だけ表示する
-    const [isGoogleLoginCancelled] = useState(() => {
-        const url = new URL(window.location.href)
-
-        return url.searchParams.get("authError") === "google-cancelled"
-    })
-
-    useEffect(() => {
-        // キャンセル通知が無ければURLを書き換えない
-        if (!isGoogleLoginCancelled) {
-            return
-        }
-
-        // ブラウザ更新で同じ通知を繰り返さないよう、表示後にクエリを消す。
-        const url = new URL(window.location.href)
-        url.searchParams.delete("authError")
-        window.history.replaceState(
-            null,
-            "",
-            `${url.pathname}${url.search}${url.hash}`,
-        )
-    }, [isGoogleLoginCancelled])
+    // Googleの同意画面でキャンセルされた通知クエリを一度だけ読み取りURLから除去
+    const authErrorParam = useConsumeUrlSearchParam("authError", "google-cancelled")
+    const isGoogleLoginCancelled = authErrorParam === "google-cancelled" // Google同意キャンセル通知の表示フラグ
 
     // ローカル構成の引き継ぎ
     const [localCollection] = useState(loadLocalConfigCollection) // 起動時にブラウザ保存の構成を1回だけ読み込む
-    const [migrationPlan, setMigrationPlan] = useState<MigrationPlan | null>(null) // 構成の移行計画
-    const [serverConfigs, setServerConfigs] = useState<SavedBuild[]>([]) // 移行先アカウントの保存済み構成
-    const [selectedConfigIds, setSelectedConfigIds] = useState<string[]>([]) // 移行対象として選択した構成ID
+    const [serverConfigsOverride, setServerConfigsOverride] =
+        useState<SavedBuild[] | null>(null) // 移行失敗・削除後に最新化したアカウント構成
+    const [userSelectedConfigIds, setUserSelectedConfigIds] =
+        useState<string[] | null>(null) // 利用者が明示選択した移行構成ID（未編集はnull）
     // 移行ダイアログを閉じたユーザーID
     const [dismissedMigrationUserId, setDismissedMigrationUserId] =
         useState<string | null>(null)
@@ -74,145 +59,94 @@ export function SimulatorPage() {
     const [isDeletingServerConfig, setIsDeletingServerConfig] = useState(false) // アカウント構成の削除処理中か
     const [migrationErrorMessage, setMigrationErrorMessage] = useState("") // 移行時のエラーメッセージ
     const [savedBuildsReloadKey, setSavedBuildsReloadKey] = useState(0) // 構成一覧を再取得するための更新キー
-    const generationRef = useRef(0) // 中断用の世代番号
-    const isMountedRef = useRef(true) // 画面がマウント中か
     const authUserId = authStatus === "authenticated" // ログイン中のユーザーID(未ログインならnull)
         ? user?.id ?? null
         : null
+    const [prevAuthUserId, setPrevAuthUserId] = useState(authUserId) // 直前の認証ユーザーID
+    const [migrationCheckEpoch, setMigrationCheckEpoch] = useState(0) // 再ログイン時に旧キャッシュを分離する世代番号
+    const captureAsyncScope = useAsyncScopeGuard(authUserId) // 破棄・認証切替後に古い移行・削除応答を弾くガード
 
-    // カテゴリー一覧
-    const [categories, setCategories] = useState<
-        Category[] // カテゴリー型の配列
-    >([]) // 初期状態（未取得）
+    // ログアウト・アカウント切替時に移行状態を初期化し、次回ログインで再判定できるようにする
+    if (prevAuthUserId !== authUserId) {
+        setPrevAuthUserId(authUserId)
+        setMigrationCheckEpoch((current) => current + 1)
+        setDismissedMigrationUserId(null)
+        setServerConfigsOverride(null)
+        setUserSelectedConfigIds(null)
+        setIsMigrating(false)
+        setIsDeletingServerConfig(false)
+        setMigrationErrorMessage("")
+    }
 
-    // カテゴリー一覧の読み込み状態
-    const [isLoading, setIsLoading] = useState(true)
+    // カテゴリー一覧をTanStack Queryで取得（候補取得の入口なので完了まで画面本体を待つ）
+    const categoriesQuery = useQuery({
+        queryKey: ["categories"],
+        queryFn: fetchCategories,
+        staleTime: Infinity,
+    })
 
-    // カテゴリー取得時のエラーメッセージ
-    const [categoryErrorMessage, setCategoryErrorMessage] = useState("")
+    const categories = categoriesQuery.data ?? EMPTY_CATEGORIES // 取得済みのカテゴリー一覧
+    const isLoading = categoriesQuery.isPending // カテゴリー一覧の初回読み込み中か
+    const categoryErrorMessage = categoriesQuery.error // カテゴリー取得時のエラーメッセージ
+        ? categoriesQuery.error instanceof Error
+            ? categoriesQuery.error.message
+            : "エラーが発生しました"
+        : ""
 
-    // ログアウト時に「閉じた」記録を消し、次のログインで未移行の構成を再判定する。
-    // イベントのコールバックで戻すため、Effect内で同期的にsetStateしない。
-    useEffect(() => {
-        // ログアウト時に移行状態を初期化
-        function resetMigrationState() {
-            setDismissedMigrationUserId(null)
-            setMigrationPlan(null)
-            setSelectedConfigIds([])
+    // ログイン後にローカル構成の移行判定を行う条件
+    const shouldCheckMigration =
+        authUserId !== null &&
+        dismissedMigrationUserId !== authUserId &&
+        localCollection.configs.length > 0 &&
+        canMigrateForAccount(loadLocalOrigin(), authUserId)
+
+    // 移行判定用のアカウント保存構成をTanStack Queryで取得
+    const migrationBuildsQuery = useQuery({
+        queryKey: ["migration-saved-builds", authUserId, migrationCheckEpoch],
+        queryFn: ({signal}) => fetchSavedBuilds(signal),
+        enabled: shouldCheckMigration,
+    })
+
+    // 移行判定に使うアカウント構成一覧（操作後の再取得結果を優先）
+    const resolvedServerConfigs = serverConfigsOverride ?? migrationBuildsQuery.data ?? null
+    // 移行ダイアログへ渡すアカウント構成一覧
+    const serverConfigs = resolvedServerConfigs ?? EMPTY_SERVER_CONFIGS
+
+    // ローカル構成とアカウント構成の比較結果（全件一致の初回判定時はダイアログを出さない）
+    const migrationPlan = useMemo(() => {
+        // 判定対象外またはアカウント構成の取得前は計画を作らない
+        if (!shouldCheckMigration || !resolvedServerConfigs) {
+            return null
         }
 
-        window.addEventListener(AUTH_LOGGED_OUT_EVENT, resetMigrationState)
+        // 移行候補の判定結果
+        const plan = buildMigrationPlan(
+            localCollection.configs,
+            resolvedServerConfigs,
+            MAX_SAVED_BUILDS,
+        )
 
-        return () => {
-            window.removeEventListener(AUTH_LOGGED_OUT_EVENT, resetMigrationState)
-        }
-    }, [])
-
-    useEffect(() => {
-        isMountedRef.current = true
-
-        return () => {
-            isMountedRef.current = false
-            generationRef.current += 1
-        }
-    }, [])
-
-    // ログイン後、ブラウザの構成とアカウントの構成を比べて移行候補を作る
-    useEffect(() => {
-        // 未ログインまたは移行ダイアログを閉じたユーザーなら判定しない
-        if (!authUserId || dismissedMigrationUserId === authUserId) {
-            return
+        // 初回自動判定ですべて完全一致ならダイアログを出さない
+        if (
+            serverConfigsOverride === null &&
+            plan.candidates.every((candidate) => candidate.status === "duplicate")
+        ) {
+            return null
         }
 
-        // 別アカウント由来のデータは、そのアカウントへ移行しない
-        if (!canMigrateForAccount(loadLocalOrigin(), authUserId)) {
-            return
-        }
+        return plan
+    }, [
+        localCollection.configs,
+        resolvedServerConfigs,
+        serverConfigsOverride,
+        shouldCheckMigration,
+    ])
 
-        // ブラウザに構成が無ければ移行候補を作らない
-        if (localCollection.configs.length === 0) {
-            return
-        }
-
-        let cancelled = false
-        const controller = new AbortController()
-
-        void (async () => {
-            try {
-                // アカウントに保存済みの構成
-                const fetchedConfigs = await fetchSavedBuilds(controller.signal)
-
-                // 画面破棄後は取得結果を反映しない
-                if (cancelled) {
-                    return
-                }
-
-                // 移行候補の判定結果
-                const plan = buildMigrationPlan(
-                    localCollection.configs,
-                    fetchedConfigs,
-                    MAX_SAVED_BUILDS,
-                )
-
-                // すべてが完全一致のときだけダイアログを出さない
-                if (plan.candidates.every((candidate) =>
-                    candidate.status === "duplicate")) {
-                    return
-                }
-
-                setServerConfigs(fetchedConfigs)
-                setMigrationPlan(plan)
-                setSelectedConfigIds(plan.defaultSelectedIds)
-            } catch {
-                // 判定に失敗してもシミュレーターは使えるため、ここでは通知しない
-            }
-        })()
-
-        return () => {
-            cancelled = true
-            controller.abort()
-        }
-    }, [authUserId, dismissedMigrationUserId, localCollection])
-
-    useEffect(() => {
-        // 画面のマウント状態
-        let isMounted = true
-
-        // カテゴリー一覧の取得処理
-        async function loadCategories() {
-            // カテゴリーは候補取得の入口なので、一覧を読み終えるまでシミュレーターを表示しない。
-            try {
-                const data = await fetchCategories()
-
-                // 画面表示中のみカテゴリーを更新
-                if (isMounted) {
-                    setCategories(data)
-                }
-            } catch (error) {
-                // 画面表示中のみエラーを更新
-                if (isMounted) {
-                    setCategoryErrorMessage(
-                        error instanceof Error
-                            ? error.message // Error型のメッセージ
-                            : "エラーが発生しました", // Error型以外のメッセージ
-                    )
-                }
-            } finally {
-                // 画面表示中のみ読み込み状態を解除
-                if (isMounted) {
-                    setIsLoading(false)
-                }
-            }
-        }
-
-        // 非同期処理の実行
-        void loadCategories()
-
-        // 画面破棄時のマウント状態更新
-        return () => {
-            isMounted = false
-        }
-    }, []) // 初回表示時のみ実行
+    // 移行ダイアログで選択中の構成ID（未編集時は既定の移行対象）
+    const selectedConfigIds =
+        userSelectedConfigIds ??
+        migrationPlan?.defaultSelectedIds ??
+        EMPTY_SELECTED_IDS
 
     // ダイアログ表示
     const isMigrationDialogOpen = Boolean(
@@ -247,14 +181,9 @@ export function SimulatorPage() {
 
         setIsMigrating(true)
         setMigrationErrorMessage("")
-        const generation = generationRef.current
-        // 画面表示中かつ同じ処理世代かを判定
-        const isCurrent = () =>
-            isMountedRef.current && generationRef.current === generation
-        // 保存できた構成の件数
-        let created = 0
-        // 保存に失敗した構成の件数
-        let failed = 0
+        const isCurrent = captureAsyncScope() // 画面表示中かつ同じ認証スコープかを判定
+        let created = 0 // 保存できた構成の件数
+        let failed = 0 // 保存に失敗した構成の件数
 
         // ログイン直後に自動作成された空の構成1は、選択した構成で置き換える
         if (migrationPlan.replaceInitialConfig) {
@@ -264,10 +193,13 @@ export function SimulatorPage() {
                     migrationPlan.replaceInitialConfig.version,
                 )
             } catch {
-                setIsMigrating(false)
-                setMigrationErrorMessage(
-                    "ログイン時に作成された構成を置き換えられませんでした。",
-                )
+                // 認証切替・破棄後でなければエラーを表示して移行中状態を解除
+                if (isCurrent()) {
+                    setIsMigrating(false)
+                    setMigrationErrorMessage(
+                        "ログイン時に作成された構成を置き換えられませんでした。",
+                    )
+                }
                 return
             }
 
@@ -334,11 +266,10 @@ export function SimulatorPage() {
                         MAX_SAVED_BUILDS,
                     )
 
-                    setServerConfigs(refreshed)
-                    setMigrationPlan(plan)
+                    setServerConfigsOverride(refreshed)
                     // 移行済み・上限外になった構成を選択から外す
-                    setSelectedConfigIds((current) =>
-                        intersectSelectableIds(plan, current))
+                    setUserSelectedConfigIds(
+                        intersectSelectableIds(plan, selectedConfigIds))
                     setMigrationErrorMessage(
                         `${failed}件の構成を保存できませんでした。もう一度お試しください。`,
                     )
@@ -347,20 +278,24 @@ export function SimulatorPage() {
                 // 再取得結果を画面へ反映できる場合だけ続ける
                 if (isCurrent()) {
                     // 状態を確認できないため、選択を空にして二重作成を防ぐ
-                    setSelectedConfigIds([])
+                    setUserSelectedConfigIds([])
                     setMigrationErrorMessage(
                         `${failed}件の構成を保存できませんでした。`,
                     )
                 }
             }
 
-            setIsMigrating(false)
+            // 認証切替・破棄後でなければ保存中表示を解除
+            if (isCurrent()) {
+                setIsMigrating(false)
+            }
 
             return
         }
 
         // 全件成功したときだけダイアログを閉じる
-        setMigrationPlan(null)
+        setServerConfigsOverride(null)
+        setUserSelectedConfigIds(null)
         setDismissedMigrationUserId(authUserId)
     }
 
@@ -374,10 +309,8 @@ export function SimulatorPage() {
         }
 
         setIsDeletingServerConfig(true)
-        const generation = generationRef.current
-        // 画面表示中かつ同じ処理世代かを判定
-        const isCurrent = () =>
-            isMountedRef.current && generationRef.current === generation
+        // 画面表示中かつ同じ認証スコープかを判定
+        const isCurrent = captureAsyncScope()
 
         try {
             await deleteSavedBuild(target.id, target.version)
@@ -396,11 +329,10 @@ export function SimulatorPage() {
                         MAX_SAVED_BUILDS,
                     )
 
-                    setServerConfigs(refreshed)
-                    setMigrationPlan(plan)
+                    setServerConfigsOverride(refreshed)
                     // 選択の絞り込み
-                    setSelectedConfigIds((current) =>
-                        intersectSelectableIds(plan, current))
+                    setUserSelectedConfigIds(
+                        intersectSelectableIds(plan, selectedConfigIds))
                 }
             } catch {
                 // 再取得にも失敗した場合は、元のエラーだけを表示する
@@ -427,7 +359,7 @@ export function SimulatorPage() {
         // 削除後のアカウント構成
         const rest = serverConfigs.filter((config) => config.id !== configId)
 
-        setServerConfigs(rest)
+        setServerConfigsOverride(rest)
         // 削除後の移行候補
         const plan = buildMigrationPlan(
             localCollection.configs,
@@ -435,15 +367,15 @@ export function SimulatorPage() {
             MAX_SAVED_BUILDS,
         )
 
-        setMigrationPlan(plan)
         // 削除で状況が変わったため、選択も移行可能なものへ絞る
-        setSelectedConfigIds((current) =>
-            intersectSelectableIds(plan, current))
+        setUserSelectedConfigIds(
+            intersectSelectableIds(plan, selectedConfigIds))
     }
 
     // ダイアログを閉じたユーザーを記録し、同じ画面で繰り返し表示しない
     function dismissMigrationDialog() {
-        setMigrationPlan(null)
+        setServerConfigsOverride(null)
+        setUserSelectedConfigIds(null)
         setDismissedMigrationUserId(user?.id ?? null)
     }
 
@@ -526,10 +458,15 @@ export function SimulatorPage() {
                 selectedIds={selectedConfigIds}
                 isSubmitting={isMigrating || isDeletingServerConfig}
                 errorMessage={migrationErrorMessage}
-                onToggle={(configId, checked) => setSelectedConfigIds(
-                    (current) => checked
-                        ? [...current, configId]
-                        : current.filter((id) => id !== configId),
+                onToggle={(configId, checked) => setUserSelectedConfigIds(
+                    (current) => {
+                        // 未編集なら既定の移行対象をベースに増減
+                        const base = current ?? migrationPlan?.defaultSelectedIds ?? []
+
+                        return checked
+                            ? [...base, configId]
+                            : base.filter((id) => id !== configId)
+                    },
                 )}
                 onConfirm={() => void migrateSelectedConfigs()}
                 onDismiss={dismissMigrationDialog}

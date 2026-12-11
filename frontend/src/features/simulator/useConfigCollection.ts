@@ -1,4 +1,4 @@
-import {useEffect, useState} from "react"
+import {useState} from "react"
 
 import {MAX_SAVED_BUILDS} from "@/api/savedBuilds"
 import {useAuth} from "@/features/auth/useAuth"
@@ -12,7 +12,6 @@ import type {ConfigId} from "@/features/simulator/simulatorTypes"
 type UseConfigCollectionProps = {
     savedBuildsReloadKey: number // 構成一覧を再取得するためのキー
     activeConfigId: ConfigId // 選択中の構成
-    onConfigChange: (configId: ConfigId) => void // 構成への切り替え
 }
 
 // 構成(構成一覧・表示順)のデータを取得し、画面で使う形にまとめる
@@ -21,7 +20,6 @@ type UseConfigCollectionProps = {
 export function useConfigCollection({
     savedBuildsReloadKey,
     activeConfigId,
-    onConfigChange,
 }: UseConfigCollectionProps) {
     const {status: authStatus, user} = useAuth()
     const isAuthenticated = authStatus === "authenticated" // ログイン済みか
@@ -99,21 +97,6 @@ export function useConfigCollection({
             ? isConfigListSettled || configListReadyUserId === authUserId
             : local.isReady
     )
-
-    // 削除などで選択中の構成が消えた場合は、先頭の構成へ戻す
-    useEffect(() => {
-        // 一覧が未準備・空なら構成の切り替えをしない
-        if (!isConfigListReady || orderedConfigs.length === 0) {
-            return
-        }
-
-        // 選択中の構成が一覧に残っていれば切り替えない
-        if (orderedConfigs.some((config) => config.id === activeConfigId)) {
-            return
-        }
-
-        onConfigChange(orderedConfigs[0]!.id)
-    }, [activeConfigId, isConfigListReady, onConfigChange, orderedConfigs])
 
     // 選択中の構成名。見つからない場合は既定名へ戻す
     // 選択中の構成
