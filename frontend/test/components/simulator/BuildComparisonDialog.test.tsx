@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
-import {cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react"
+import {cleanup, fireEvent, render as rtlRender, screen, waitFor, within} from "@testing-library/react"
+
+import {createQueryWrapper} from "../../helpers/queryWrapper"
 
 import type {Category} from "@/types/category"
 import type {Part} from "@/types/part"
@@ -20,6 +22,11 @@ const mockedFetchPartsByIds = vi.mocked(fetchPartsByIds)
 
 // テストごとに描画したDOMを破棄し、次のテストへ持ち越さない
 afterEach(cleanup)
+
+// 各テストに独立したQueryClientProviderを付けて描画
+function render(ui: Parameters<typeof rtlRender>[0]) {
+    return rtlRender(ui, {wrapper: createQueryWrapper()})
+}
 
 // 各テストで差し替えたモックを戻す
 beforeEach(() => {

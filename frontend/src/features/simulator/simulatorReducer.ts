@@ -12,7 +12,7 @@ import {blocksCategory} from "../../../../shared/part-compatibility-core"
 import type {Part} from "@/types/part"
 
 // シミュレーター操作の種類
-type SimulatorAction =
+export type SimulatorAction =
     | {
     type: "changeConfig"
     configId: ConfigId

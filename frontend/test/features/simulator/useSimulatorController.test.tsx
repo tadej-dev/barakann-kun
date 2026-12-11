@@ -1,24 +1,42 @@
 // @vitest-environment jsdom
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
-import {act, cleanup, renderHook, waitFor} from "@testing-library/react"
+import {act, cleanup, renderHook as rtlRenderHook, waitFor} from "@testing-library/react"
 
 import {fetchPartsByIds} from "@/api/parts"
 import {diagnoseBuild} from "@/features/simulator/buildDiagnosis"
 import {useSimulatorController} from "@/features/simulator/useSimulatorController"
 import type {Part} from "@/types/part"
+import {createQueryWrapper} from "../../helpers/queryWrapper"
+
+// 各テストに独立したQueryClientProviderを付けてフックを描画
+function renderHook<TResult, TProps>(
+    callback: (initialProps: TProps) => TResult,
+    options?: Parameters<typeof rtlRenderHook<TResult, TProps>>[1],
+) {
+    return rtlRenderHook(callback, {
+        wrapper: createQueryWrapper(),
+        ...options,
+    })
+}
 
 // localStorage復元に必要なパーツ取得だけをモック
 vi.mock("@/api/parts", () => ({
     fetchPartsByIds: vi.fn(),
 }))
 
-// 未ログイン状態でcontrollerを動かす
+// テストごとに切り替え可能な認証状態モック
+let mockedAuthState: {
+    status: "unauthenticated" | "authenticated" // 認証状態
+    user: {id: string} | null // ログイン中ユーザー
+} = {
+    status: "unauthenticated",
+    user: null,
+}
+
+// 認証状態フックをテスト用状態へ差し替える
 vi.mock("@/features/auth/useAuth", () => ({
-    useAuth: () => ({
-        status: "unauthenticated",
-        user: null,
-    }),
+    useAuth: () => mockedAuthState,
 }))
 
 // パーツ取得処理のモック
@@ -63,6 +81,7 @@ describe("useSimulatorController のlocalStorage復元", () => {
     beforeEach(() => {
         window.localStorage.clear()
         mockedFetchPartsByIds.mockReset()
+        mockedAuthState = {status: "unauthenticated", user: null}
     })
 
     afterEach(() => {
@@ -223,6 +242,118 @@ describe("useSimulatorController のlocalStorage復元", () => {
         })
 
         expect(Object.keys(result.current.selectedParts)).toEqual(["frame"])
+    })
+
+    // 構成読み込み中に認証ユーザーが切り替わった場合、古い応答が新状態を汚染しないことを検証
+    it("構成読み込み中に認証ユーザーが変わると古い応答を破棄する", async () => {
+        mockedAuthState = {status: "authenticated", user: {id: "user-a"}}
+        // 構成取得を任意タイミングで解決するための制御関数
+        let resolveParts!: (parts: Part[]) => void
+        mockedFetchPartsByIds.mockImplementation(() =>
+            new Promise<Part[]>((resolve) => {
+                resolveParts = resolve
+            }),
+        )
+
+        const {result, rerender} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        // ユーザーAの構成読み込みを開始（完了前に保留）
+        let selectPromise!: Promise<void>
+        act(() => {
+            selectPromise = result.current.selectConfig({
+                id: "user-a-config",
+                name: "ユーザーA構成",
+                version: 1,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+                parts: [
+                    {slotKey: "frame", partId: 99, price: 1000, weight: 200},
+                ],
+            })
+        })
+        expect(result.current.isConfigLoading).toBe(true)
+
+        // 読み込み途中でユーザーBへ切り替え
+        mockedAuthState = {status: "authenticated", user: {id: "user-b"}}
+        rerender()
+        expect(result.current.isConfigLoading).toBe(false)
+
+        // 遅延していたユーザーAの取得応答を解決
+        await act(async () => {
+            resolveParts([createPart(99, "frame", {wheel_diameter: "700C"})])
+            await selectPromise
+        })
+
+        // ユーザーAの構成は反映されず読み込み済みにも入らない
+        expect(result.current.activeConfigId).not.toBe("user-a-config")
+        expect(result.current.loadedConfigIds).not.toContain("user-a-config")
+        expect(result.current.selectedParts).toEqual({})
+    })
+
+    // 構成読み込み失敗後にsyncActiveConfigIdでフォールバックするとエラーと読み込み状態が初期化される
+    it("構成読み込み失敗後にsyncActiveConfigIdで切替えるとエラーを解除する", async () => {
+        mockedFetchPartsByIds.mockRejectedValue(new Error("通信エラー"))
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await act(async () => {
+            await result.current.selectConfig({
+                id: "broken-config",
+                name: "壊れた構成",
+                version: 1,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+                parts: [
+                    {slotKey: "frame", partId: 77, price: 1000, weight: 200},
+                ],
+            })
+        })
+
+        expect(result.current.savedBuildError).toBe("通信エラー")
+
+        act(() => {
+            result.current.syncActiveConfigId("fallback-config")
+        })
+
+        expect(result.current.activeConfigId).toBe("fallback-config")
+        expect(result.current.savedBuildError).toBe("")
+        expect(result.current.isConfigLoading).toBe(false)
+    })
+
+    // 同一イベント内でchangeConfig直後にselectConfigを呼んでも新しい読み込みが破棄されないことを検証
+    it("changeConfig直後の同一ティックでselectConfigを呼んでも正しく読み込む", async () => {
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(50, "frame", {wheel_diameter: "700C"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await act(async () => {
+            result.current.changeConfig("config-a")
+            await result.current.selectConfig({
+                id: "config-b",
+                name: "構成B",
+                version: 1,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+                parts: [
+                    {slotKey: "frame", partId: 50, price: 1000, weight: 200},
+                ],
+            })
+        })
+
+        expect(result.current.activeConfigId).toBe("config-b")
+        expect(result.current.selectedParts.frame?.id).toBe(50)
+        expect(result.current.loadedConfigIds).toContain("config-b")
     })
 
 })

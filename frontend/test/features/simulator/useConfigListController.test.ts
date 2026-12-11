@@ -247,4 +247,34 @@ describe("useConfigListController", () => {
         })
         expect(result.current.dialog).toBeNull()
     })
+
+    // 認証ユーザー切替時に選択中の削除候補とダイアログを即座に破棄することを検証
+    it("認証ユーザーが変わると一括削除の選択とダイアログを初期化する", () => {
+        const config1 = createConfig("11111111-1111-4111-8111-111111111111", "構成1")
+        const config2 = createConfig("22222222-2222-4222-8222-222222222222", "構成2")
+        const {result, rerender} = renderHook(
+            ({authUserId}: {authUserId: string | null}) =>
+                useConfigListController({
+                    collection: createCollection([config1, config2], {authUserId}),
+                    activeConfigId: config1.id,
+                    selectedParts: {},
+                    isConfigLoading: false,
+                    onConfigChange: vi.fn(),
+                    onClearConfig: vi.fn(),
+                }),
+            {initialProps: {authUserId: "user-1" as string | null}},
+        )
+
+        act(() => {
+            result.current.toggleConfigSelection(config1.id, true)
+            result.current.openCreateDialog()
+        })
+        expect(result.current.selectedConfigIds).toEqual([config1.id])
+        expect(result.current.dialog?.type).toBe("create")
+
+        rerender({authUserId: "user-2"})
+
+        expect(result.current.selectedConfigIds).toEqual([])
+        expect(result.current.dialog).toBeNull()
+    })
 })

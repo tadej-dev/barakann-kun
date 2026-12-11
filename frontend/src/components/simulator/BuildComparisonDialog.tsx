@@ -1,6 +1,7 @@
 import type * as React from "react"
 import {Columns3} from "lucide-react"
-import {useEffect, useMemo, useRef, useState} from "react"
+import {useQuery} from "@tanstack/react-query"
+import {useMemo, useState} from "react"
 
 import {fetchPartsByIds} from "@/api/parts"
 import {Badge} from "@/components/ui/badge"
@@ -103,6 +104,9 @@ function snapshotTotals(
     }, {price: 0, weight: 0})
 }
 
+// 比較パーツ未取得時に使う空の対応表（参照安定用）
+const EMPTY_PARTS_BY_ID = new Map<number, Part>()
+
 // 最大4構成の価格・重量・パーツ差分・診断結果を横並びで比較
 export function BuildComparisonDialog({
     builds,
@@ -111,80 +115,42 @@ export function BuildComparisonDialog({
 }: BuildComparisonDialogProps) {
     const [open, setOpen] = useState(false) // 比較ダイアログを開いているか
     const [selectedKeys, setSelectedKeys] = useState<string[]>([]) // 比較対象に選んだ構成キー(最大4件)
-    const [partsById, setPartsById] = useState(new Map<number, Part>()) // 比較に使うパーツをIDから引く表
-    const [isLoading, setIsLoading] = useState(false) // 比較用パーツの読み込み中か
-    const [errorMessage, setErrorMessage] = useState("") // 比較用パーツの取得エラー
-    const requestIdRef = useRef(0) // 取得の世代。古い取得の完了で新しい表示を壊さないために使う
     const selectedBuilds = useMemo(() => builds.filter((build) => // 選択済みキーに対応する構成(最大4件)
         selectedKeys.includes(build.key),
     ), [builds, selectedKeys])
-
-    useEffect(() => {
-        const requestId = ++requestIdRef.current
-
-        // 非表示または比較対象が無い場合は取得しない
-        if (!open || selectedBuilds.length === 0) {
-            // 選択が無くなったら読み込み表示を下ろす
-            // Effect内の同期更新を避けるため、マイクロタスクで反映する
-            queueMicrotask(() => {
-                // 古い取得結果で読み込み表示を変えない
-                if (requestIdRef.current === requestId) {
-                    setIsLoading(false)
-                }
-            })
-
-            return
-        }
-
-        const partIds = Array.from(new Set(selectedBuilds.flatMap((build) =>
-            build.parts.map((part) => part.partId),
-        )))
-        const controller = new AbortController()
-
-        // 比較に必要なパーツを取得
-        async function loadParts() {
-            setIsLoading(true)
-            setErrorMessage("")
-
-            try {
-                // 比較対象のパーツIDが無い場合は空の表へ戻す
-                if (partIds.length === 0) {
-                    // 最新の取得だけが結果を反映する
-                    if (requestIdRef.current === requestId) {
-                        setPartsById(new Map())
-                    }
-
-                    return
-                }
-
-                const parts = await fetchPartsByIds(
-                    partIds,
-                    controller.signal,
-                )
-
-                // 古い取得の結果で新しい表示を上書きしない
-                if (requestIdRef.current === requestId) {
-                    setPartsById(new Map(parts.map((part) => [part.id, part])))
-                }
-            } catch (error) {
-                // 通信中断によるエラーは表示しない
-                if (!controller.signal.aborted) {
-                    setErrorMessage(error instanceof Error
-                        ? error.message
-                        : "比較用パーツの取得に失敗しました")
-                }
-            } finally {
-                // 最新の取得だけが読み込み表示を下ろす
-                if (requestIdRef.current === requestId) {
-                    setIsLoading(false)
-                }
-            }
-        }
-
-        void loadParts()
-
-        return () => controller.abort()
-    }, [open, selectedBuilds])
+    // 比較対象の構成に含まれる一意なパーツID一覧（キー安定化のため昇順ソート）
+    const partIds = useMemo(
+        () =>
+            Array.from(
+                new Set(
+                    selectedBuilds.flatMap((build) =>
+                        build.parts.map((part) => part.partId),
+                    ),
+                ),
+            ).sort((left, right) => left - right),
+        [selectedBuilds],
+    )
+    // ダイアログ表示中かつ比較対象パーツがあるときだけAPIから取得
+    const partsQuery = useQuery({
+        queryKey: ["comparison-parts", partIds],
+        queryFn: ({signal}) => fetchPartsByIds(partIds, signal),
+        enabled: open && selectedBuilds.length > 0 && partIds.length > 0,
+    })
+    // 取得済みパーツをIDから引く表
+    const partsById = useMemo(
+        () =>
+            partsQuery.data
+                ? new Map(partsQuery.data.map((part) => [part.id, part]))
+                : EMPTY_PARTS_BY_ID,
+        [partsQuery.data],
+    )
+    const isLoading = partsQuery.isFetching // 比較用パーツの読み込み中フラグ
+    // 再試行中は古いエラーを隠して読み込み表示を優先
+    const errorMessage = !partsQuery.isFetching && partsQuery.error
+        ? partsQuery.error instanceof Error
+            ? partsQuery.error.message
+            : "比較用パーツの取得に失敗しました"
+        : ""
 
     // 構成ごとの選択済みパーツをスロットキーから引く表
     const selectedPartsByBuildKey = useMemo(() => new Map(
