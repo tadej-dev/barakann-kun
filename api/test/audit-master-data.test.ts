@@ -1179,7 +1179,7 @@ describe("マスターデータ監査(SQL結合)", () => {
         const brandNotices = result.notices.filter((notice) =>
             notice.startsWith("[パーツの無いブランド]"))
         expect(brandNotices).toHaveLength(1)
-        expect(brandNotices[0]).toContain("15件")
+        expect(brandNotices[0]).toContain("14件")
         // パーツの無いカテゴリーと未使用の規格キーは無い
         expect(result.notices.filter((notice) =>
             notice.startsWith("[パーツの無いカテゴリー]"))).toEqual([])
@@ -1276,13 +1276,14 @@ describe("マスターデータ監査(SQL結合)", () => {
         expect(symmetricFrontMin).toBeUndefined()
         // 失敗は0件で、通知は既知の分類ごとの件数に一致する
         expect(result.failures).toEqual([])
-        // 前後別の最大径を登録した3件が減り、9件になる
+        // 前後別の最大径を登録した3件が減り、V5Rsも前後別を登録したため9件のまま。Giant 2027の3件と0101のローター径なし3件(RP9/CAAD14/LOOK)で合計15件
         expect(result.notices.filter((notice) =>
-            notice.startsWith("[最大ローター径なし]"))).toHaveLength(9)
+            notice.startsWith("[最大ローター径なし]"))).toHaveLength(15)
         expect(result.notices.filter((notice) =>
-            notice.startsWith("[ステアラ規格なし]"))).toHaveLength(2)
+            notice.startsWith("[ステアラ規格なし]"))).toHaveLength(5)
+        // OMRは付属ステムを占有するため交換可否の通知が1件増える。Foil Ultimateも同様に増える
         expect(result.notices.filter((notice) =>
-            notice.startsWith("[コックピット交換可否なし]"))).toHaveLength(6)
+            notice.startsWith("[コックピット交換可否なし]"))).toHaveLength(10)
         // microSHIFTを削除したため付属品欠落の通知は無い
         expect(result.notices.filter((notice) =>
             notice.startsWith("[付属品なし]"))).toHaveLength(0)
@@ -1376,8 +1377,8 @@ describe("マスターデータ監査(SQL結合)", () => {
 
         const result = audit(loadAuditData(sqlite))
 
-        // コラム規格を登録できない3フレームが残るため3件、重量の範囲が未登録は0件
-        expect(result.progress.framesWithoutForkSpecs).toHaveLength(3)
+        // コラム規格を登録できない6フレームが残るため6件、重量の範囲が未登録は0件
+        expect(result.progress.framesWithoutForkSpecs).toHaveLength(6)
         expect(result.progress.framesWithoutWeightScope).toHaveLength(0)
         expect(result.failures).toEqual([])
     })
