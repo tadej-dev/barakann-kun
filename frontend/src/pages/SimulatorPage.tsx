@@ -54,6 +54,7 @@ export function SimulatorPage() {
 
     // ローカル構成の引き継ぎ
     const [localCollection] = useState(loadLocalConfigCollection) // 起動時にブラウザ保存の構成を1回だけ読み込む
+    const [localOrigin] = useState(loadLocalOrigin) // 起動時にブラウザ保存の由来を1回だけ読み込む（構成との食い違いを防ぐ）
     const [initialServerConfigs, setInitialServerConfigs] =
         useState<SavedBuild[] | null>(null) // 初回の移行判定に使うサーバー構成のスナップショット
     const [serverConfigsOverride, setServerConfigsOverride] =
@@ -110,7 +111,7 @@ export function SimulatorPage() {
         authUserId !== null &&
         dismissedMigrationUserId !== authUserId &&
         localCollection.configs.length > 0 &&
-        canMigrateForAccount(loadLocalOrigin(), authUserId)
+        canMigrateForAccount(localOrigin, authUserId)
 
     // ユーザー切替が確定し、初回の移行判定スナップショットが未確定の間だけ保存構成一覧を購読
     const shouldFetchMigrationBuilds =

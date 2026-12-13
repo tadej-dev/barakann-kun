@@ -433,4 +433,37 @@ describe("SimulatorPage の構成引き継ぎ", () => {
         })
         expect(screen.queryByText("構成をアカウントへ保存")).toBeNull()
     })
+
+    // ログアウト保存などでlocalStorageの由来が後から書き換わっても、起動時の別アカウント構成を誤認しない
+    it("表示中にlocalStorageの由来が書き換わっても別アカウント構成で移行ダイアログを出さない", async () => {
+        saveLocalOrigin("user-2")
+        seedLocalConfigs([{
+            id: "local-1",
+            name: "別アカウント構成",
+            parts: [{slotKey: "frame", partId: 1, price: 100, weight: 1000}],
+        }])
+        mockedFetchSavedBuilds.mockResolvedValue([createServerBuild(1)])
+
+        const sharedClient = createAppQueryClient()
+        // 共有キャッシュへ既にログイン中ユーザーの構成が入っている状態を再現
+        sharedClient.setQueryData(["saved-builds", "user-1", 0], [createServerBuild(1)])
+        const rendered = rtlRender(
+            <QueryClientProvider client={sharedClient}>
+                <SimulatorPage />
+            </QueryClientProvider>,
+        )
+
+        await screen.findByTestId("simulator")
+        expect(screen.queryByText("構成をアカウントへ保存")).toBeNull()
+
+        // ログアウト処理中の保存でlocalStorageの由来がログイン中ユーザーへ書き換わった状況を再現
+        saveLocalOrigin("user-1")
+        rendered.rerender(
+            <QueryClientProvider client={sharedClient}>
+                <SimulatorPage />
+            </QueryClientProvider>,
+        )
+
+        expect(screen.queryByText("構成をアカウントへ保存")).toBeNull()
+    })
 })

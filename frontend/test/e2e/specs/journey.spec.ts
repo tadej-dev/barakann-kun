@@ -412,7 +412,7 @@ test.describe("ログインをまたぐ構成の引き継ぎ", () => {
         // 同じAで再ログインすると、すべて一致するためダイアログが出ない
         const buildsRequestCount = countBuildsRequests(page)
         await auth.loginAs(USER_A)
-        await expect.poll(buildsRequestCount).toBeGreaterThanOrEqual(2)
+        await expect.poll(buildsRequestCount).toBeGreaterThanOrEqual(1)
         await waitForStableRender(page)
         await expect(dialog).toBeHidden()
         expect(await readSessionUserId(page)).toBe(userId)

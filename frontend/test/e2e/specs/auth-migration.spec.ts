@@ -325,9 +325,9 @@ test.describe("構成の引き継ぎ", () => {
         await expect(header.accountMenuButton).toBeVisible({
             timeout: 20_000,
         })
-        // 一覧表示と移行判定で保存構成一覧を取得するまで待つ
+        // 一覧表示と移行判定で共有する保存構成一覧を取得するまで待つ
         await expect.poll(() => buildsRequestCount - countBeforeReload)
-            .toBeGreaterThanOrEqual(2)
+            .toBeGreaterThanOrEqual(1)
         // 通信完了後の再描画を2フレーム分待つ
         await page.evaluate(() => new Promise<void>((resolve) => {
             requestAnimationFrame(() => {
