@@ -10,7 +10,10 @@ import type {
     UpdateDisplayNameResult,
 } from "../src/db/account-repository"
 import type {CatalogRepository} from "../src/db/catalog-repository"
-import type {ConfigOrderRepository} from "../src/db/config-order-repository"
+import {
+    ConfigOrderMigrationRequiredError,
+    type ConfigOrderRepository,
+} from "../src/db/config-order-repository"
 import {
     InvalidSavedBuildPartsError,
     type DeleteSavedBuildResult,
@@ -658,6 +661,7 @@ describe("authentication API", () => {
         expect(location).toContain("code_challenge_method=S256")
     })
 
+    // AUTH_SECRET未設定時は内部パスや変数名を露出しない汎用503応答を返す
     it("reports missing AUTH_SECRET before handling auth", async () => {
         const response = await app.request(
             "/api/auth/session",
@@ -666,15 +670,18 @@ describe("authentication API", () => {
         )
 
         expect(response.status).toBe(503)
-        expect(await response.json()).toEqual({
+        const payload = await response.json() as {error: {code: string; message: string}}
+        expect(payload).toEqual({
             error: {
                 code: "AUTH_NOT_CONFIGURED",
                 message:
-                    "認証設定が未完了です。api/.dev.varsにAUTH_SECRETを設定してください。",
+                    "現在ログイン機能を利用できません。しばらくしてからもう一度お試しください。",
             },
         })
+        expect(payload.error.message).not.toMatch(/dev\.vars|AUTH_SECRET/)
     })
 
+    // Google認証情報未設定時は環境変数名を露出しない汎用503応答を返す
     it("reports missing Google credentials at the login entry point", async () => {
         const response = await app.request(
             "/api/auth/google?callbackUrl=%2Fsimulator",
@@ -687,13 +694,15 @@ describe("authentication API", () => {
         )
 
         expect(response.status).toBe(503)
-        expect(await response.json()).toEqual({
+        const payload = await response.json() as {error: {code: string; message: string}}
+        expect(payload).toEqual({
             error: {
                 code: "AUTH_NOT_CONFIGURED",
                 message:
-                    "Googleログイン設定が未完了です。GOOGLE_CLIENT_IDとGOOGLE_CLIENT_SECRETを設定してください。",
+                    "現在Googleログインを利用できません。しばらくしてからもう一度お試しください。",
             },
         })
+        expect(payload.error.message).not.toMatch(/GOOGLE_CLIENT/)
     })
 
     it("deletes the database session through the logout alias", async () => {
@@ -1237,9 +1246,195 @@ describe("saved builds API", () => {
         )
 
         expect(response.status).toBe(503)
-        expect(await response.json()).toMatchObject({
-            error: {code: "SAVED_BUILD_MIGRATION_REQUIRED"},
+        const payload = await response.json() as {error: {code: string; message: string}}
+        expect(payload).toEqual({
+            error: {
+                code: "SAVED_BUILD_MIGRATION_REQUIRED",
+                message: "現在保存機能を利用できません。しばらくしてからもう一度お試しください",
+            },
         })
+        expect(payload.error.message).not.toMatch(/D1|マイグレーション|api/)
+    })
+
+    // ユーザー固有・認証APIの正常・エラー応答すべてにCache-Control: no-storeを付与
+    it("sets Cache-Control: no-store on user-scoped and session endpoints", async () => {
+        // 認証済みセッション・保存構成・表示順・未認証エラーの各応答を検証
+        const sessionResponse = await app.request(
+            "/api/auth/session",
+            authenticatedRequest,
+            createAuthBindings(),
+        )
+        const csrfResponse = await app.request(
+            "/api/auth/csrf",
+            {},
+            createAuthBindings(),
+        )
+        const sessionErrorResponse = await app.request(
+            "/api/auth/session",
+            {},
+            {DB: {} as D1Database},
+        )
+        const buildsResponse = await app.request(
+            "/api/builds",
+            authenticatedRequest,
+            createAuthBindings(),
+        )
+        const orderApp = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            configOrderRepository: new TestConfigOrderRepository(),
+        })
+        const orderResponse = await orderApp.request(
+            "/api/config-order",
+            authenticatedRequest,
+            createAuthBindings(),
+        )
+        const unauthAccountResponse = await app.request(
+            "/api/account",
+            {method: "PATCH"},
+            createAuthBindings(),
+        )
+
+        expect(sessionResponse.status).toBe(200)
+        expect(csrfResponse.status).toBe(200)
+        expect(sessionErrorResponse.status).toBe(503)
+        expect(buildsResponse.status).toBe(200)
+        expect(orderResponse.status).toBe(200)
+        expect(unauthAccountResponse.status).toBe(401)
+        expect(sessionResponse.headers.get("cache-control")).toBe("no-store")
+        expect(csrfResponse.headers.get("cache-control")).toBe("no-store")
+        expect(sessionErrorResponse.headers.get("cache-control")).toBe("no-store")
+        expect(buildsResponse.headers.get("cache-control")).toBe("no-store")
+        expect(orderResponse.headers.get("cache-control")).toBe("no-store")
+        expect(unauthAccountResponse.headers.get("cache-control")).toBe("no-store")
+    })
+
+    // 構成表示順スキーマ未適用時もDB名やマイグレーション手順を含まない汎用503応答を返す
+    it("returns generic 503 without internal details when config-order schema is unavailable", async () => {
+        const migrationOrderApp = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            configOrderRepository: {
+                // 表示順取得時のスキーマ未適用を再現
+                list: async () => {
+                    throw new ConfigOrderMigrationRequiredError()
+                },
+                // 表示順保存時のスキーマ未適用を再現
+                save: async () => {
+                    throw new ConfigOrderMigrationRequiredError()
+                },
+            },
+        })
+        const response = await migrationOrderApp.request(
+            "/api/config-order",
+            authenticatedRequest,
+            createAuthBindings(),
+        )
+
+        expect(response.status).toBe(503)
+        expect(response.headers.get("cache-control")).toBe("no-store")
+        const payload = await response.json() as {error: {code: string; message: string}}
+        expect(payload).toEqual({
+            error: {
+                code: "CONFIG_ORDER_MIGRATION_REQUIRED",
+                message: "現在並び順の保存機能を利用できません。しばらくしてからもう一度お試しください",
+            },
+        })
+        expect(payload.error.message).not.toMatch(/D1|マイグレーション|api/)
+    })
+
+    // 変更系APIで64KBを超えるJSON本文をContent-Length有無にかかわらず413で拒否
+    it("rejects oversized JSON bodies with 413 across mutating endpoints", async () => {
+        const bindings = createAuthBindings()
+        const prefix = '{"csrfToken":"dummy","padding":"' // 先頭JSON文字列
+        const suffix = '"}' // 末尾JSON文字列
+        // 上限（65,536バイト）をちょうど1バイト超える65,537バイトのJSON本文
+        const oversizedBody = `${prefix}${"a".repeat(64 * 1024 + 1 - prefix.length - suffix.length)}${suffix}`
+        // 事前宣言Content-Length超過だけで本文を読まず413拒否するリクエスト
+        const declaredOversizedResponse = await app.request(
+            "/api/builds",
+            {
+                method: "POST",
+                headers: {
+                    ...authenticatedRequest.headers,
+                    "content-type": "application/json",
+                    "content-length": String(64 * 1024 + 1),
+                },
+                body: '{"small":true}',
+            },
+            bindings,
+        )
+
+        expect(declaredOversizedResponse.status).toBe(413)
+        expect(declaredOversizedResponse.headers.get("cache-control")).toBe("no-store")
+        expect(await declaredOversizedResponse.json()).toMatchObject({
+            error: {code: "PAYLOAD_TOO_LARGE"},
+        })
+
+        // Content-Length未指定（チャンク転送相当）でもストリーム読み込み上限で413拒否
+        const stream = new ReadableStream<Uint8Array>({
+            // 64KB超のデータを複数チャンクで流す
+            start(controller) {
+                const bytes = new TextEncoder().encode(oversizedBody)
+                controller.enqueue(bytes.subarray(0, 32 * 1024))
+                controller.enqueue(bytes.subarray(32 * 1024))
+                controller.close()
+            },
+        })
+        const chunkedRequest = new Request("http://localhost/api/config-order", {
+            method: "PUT",
+            headers: {
+                ...authenticatedRequest.headers,
+                "content-type": "application/json",
+            },
+            body: stream,
+            duplex: "half",
+        } as RequestInit)
+        const chunkedResponse = await app.request(chunkedRequest, {}, bindings)
+
+        expect(chunkedResponse.status).toBe(413)
+        expect(await chunkedResponse.json()).toMatchObject({
+            error: {code: "PAYLOAD_TOO_LARGE"},
+        })
+
+        // アカウント変更APIでも上限超過は413で拒否
+        const accountResponse = await app.request(
+            "/api/account",
+            {
+                method: "PATCH",
+                headers: {
+                    ...authenticatedRequest.headers,
+                    "content-type": "application/json",
+                },
+                body: oversizedBody,
+            },
+            bindings,
+        )
+
+        expect(accountResponse.status).toBe(413)
+    })
+
+    // ちょうど64KB（65,536バイト）のJSON本文は413にならず後段検証へ進む
+    it("accepts JSON body up to exactly 64 KB without 413", async () => {
+        const prefix = '{"csrfToken":"dummy","padding":"' // 先頭JSON文字列
+        const suffix = '"}' // 末尾JSON文字列
+        const paddingLength = 64 * 1024 - prefix.length - suffix.length // ちょうど64KBにする埋め草長
+        const exactLimitBody = `${prefix}${"a".repeat(paddingLength)}${suffix}`
+        const response = await app.request(
+            "/api/account",
+            {
+                method: "PATCH",
+                headers: {
+                    ...authenticatedRequest.headers,
+                    "content-type": "application/json",
+                },
+                body: exactLimitBody,
+            },
+            createAuthBindings(),
+        )
+
+        // サイズ上限通過後にCSRF検証へ進み403になる（413ではない）
+        expect(response.status).toBe(403)
     })
 
     // 他ユーザーの構成IDを指定しても、存在有無を漏らさず404にする
@@ -1664,6 +1859,7 @@ describe("display name API", () => {
         expect(response.status).toBe(404)
     })
 
+    // ACCOUNT_ID_HASH_SECRET未設定時も内部ファイル名や変数名を露出しない汎用503応答を返す
     it("reports missing ACCOUNT_ID_HASH_SECRET at the login entry point", async () => {
         const response = await app.request(
             "/api/auth/google?callbackUrl=%2Fsimulator",
@@ -1675,13 +1871,15 @@ describe("display name API", () => {
         )
 
         expect(response.status).toBe(503)
-        expect(await response.json()).toEqual({
+        const payload = await response.json() as {error: {code: string; message: string}}
+        expect(payload).toEqual({
             error: {
                 code: "AUTH_NOT_CONFIGURED",
                 message:
-                    "認証設定が未完了です。api/.dev.varsにACCOUNT_ID_HASH_SECRETを設定してください。",
+                    "現在ログイン機能を利用できません。しばらくしてからもう一度お試しください。",
             },
         })
+        expect(payload.error.message).not.toMatch(/dev\.vars|ACCOUNT_ID_HASH_SECRET/)
     })
 })
 

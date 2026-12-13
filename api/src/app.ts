@@ -26,6 +26,7 @@ import {categoriesRoute} from "./routes/categories"
 import {configOrderRoute} from "./routes/config-order"
 import {accountRoute} from "./routes/account"
 import {partsRoute} from "./routes/parts"
+import {NO_STORE_CACHE_CONTROL} from "./routes/route-helpers"
 import {savedBuildsRoute} from "./routes/saved-builds"
 
 // テスト時に差し替え可能なアプリケーション依存関係
@@ -49,15 +50,12 @@ type AuthSessionPayload = {
 const AUTH_CONFIG_ERROR_CODE = "AUTH_NOT_CONFIGURED"
 // Google同意画面でのキャンセルを表すクエリ値
 const GOOGLE_LOGIN_CANCELLED_ERROR = "google-cancelled"
-// AUTH_SECRET未設定時に画面へ表示する案内文
-const AUTH_SECRET_ERROR_MESSAGE =
-    "認証設定が未完了です。api/.dev.varsにAUTH_SECRETを設定してください。"
-// GoogleクライアントID・シークレット未設定時の案内文
-const GOOGLE_CONFIG_ERROR_MESSAGE =
-    "Googleログイン設定が未完了です。GOOGLE_CLIENT_IDとGOOGLE_CLIENT_SECRETを設定してください。"
-// アカウントIDのハッシュ化鍵が未設定時の案内文
-const ACCOUNT_ID_HASH_SECRET_ERROR_MESSAGE =
-    "認証設定が未完了です。api/.dev.varsにACCOUNT_ID_HASH_SECRETを設定してください。"
+// 認証設定不足時に利用者へ返す汎用エラー文言（内部ファイル名や環境変数名は露出しない）
+const AUTH_UNAVAILABLE_ERROR_MESSAGE =
+    "現在ログイン機能を利用できません。しばらくしてからもう一度お試しください。"
+// Googleログイン設定不足時に利用者へ返す汎用エラー文言
+const GOOGLE_LOGIN_UNAVAILABLE_ERROR_MESSAGE =
+    "現在Googleログインを利用できません。しばらくしてからもう一度お試しください。"
 
 // 認証設定不足のエラー判定
 function isMissingAuthSecret(error: unknown): boolean {
@@ -70,13 +68,19 @@ function isMissingAccountIdHashSecret(error: unknown): boolean {
         error.message === MISSING_ACCOUNT_ID_HASH_SECRET_MESSAGE
 }
 
-// 認証設定不足のAPI応答
-function authConfigError(context: Context<AppEnv>, message: string) {
+// 認証設定不足のAPI応答（原因の詳細はサーバーログのみへ記録）
+function authConfigError(
+    context: Context<AppEnv>,
+    publicMessage: string,
+    internalReason: string,
+) {
+    console.error("Auth configuration missing", {reason: internalReason})
+
     return context.json(
         {
             error: {
                 code: AUTH_CONFIG_ERROR_CODE,
-                message,
+                message: publicMessage,
             },
         },
         503,
@@ -160,6 +164,8 @@ async function normalizeSessionResponse(response: Response): Promise<Response> {
 
     // 本文をJSONへ置き換えるため元の長さや圧縮情報を引き継がない
     headers.set("content-type", "application/json")
+    // セッション情報は共有キャッシュやブラウザへ残さない
+    headers.set("cache-control", NO_STORE_CACHE_CONTROL)
     // 元本文の長さ・圧縮情報がJSON本文と食い違わないよう除去
     headers.delete("content-length")
     headers.delete("content-encoding")
@@ -245,6 +251,17 @@ export function createApp(dependencies: AppDependencies = {}) {
     // APIと静的アセットに共通するセキュリティヘッダー
     app.use("*", secureHeaders())
 
+    // ユーザー固有データ・認証系APIの応答を共有キャッシュやブラウザへ残さない
+    const preventCaching = async (context: Context<AppEnv>, next: () => Promise<void>) => {
+        await next()
+        context.header("Cache-Control", NO_STORE_CACHE_CONTROL)
+    }
+    app.use("/api/auth/*", preventCaching)
+    app.use("/api/account", preventCaching)
+    app.use("/api/builds", preventCaching)
+    app.use("/api/builds/*", preventCaching)
+    app.use("/api/config-order", preventCaching)
+
     // Auth.js設定のContext登録
     const initializeAuthConfig = initAuthConfig((context) =>
         createAuthConfig(context, dependencies.authAdapter),
@@ -267,20 +284,32 @@ export function createApp(dependencies: AppDependencies = {}) {
     })
     // Googleログインの開始と必須設定の確認
     app.get("/api/auth/google", (context) => {
-        // OAuthを開始する前に必須設定を確認して原因の分かる応答を返す
+        // OAuthを開始する前に必須設定を確認し、内部情報はログのみへ記録
         if (!context.env.AUTH_SECRET) {
-            return authConfigError(context, AUTH_SECRET_ERROR_MESSAGE)
+            return authConfigError(
+                context,
+                AUTH_UNAVAILABLE_ERROR_MESSAGE,
+                "Missing AUTH_SECRET",
+            )
         }
 
         // 未設定のままだとログイン後のアカウント保存で失敗するため、開始前に止める
         if (!context.env.ACCOUNT_ID_HASH_SECRET) {
-            return authConfigError(context, ACCOUNT_ID_HASH_SECRET_ERROR_MESSAGE)
+            return authConfigError(
+                context,
+                AUTH_UNAVAILABLE_ERROR_MESSAGE,
+                "Missing ACCOUNT_ID_HASH_SECRET",
+            )
         }
 
         // Googleログインに必要なクライアントIDとシークレットの設定有無を確認
         if (!context.env.GOOGLE_CLIENT_ID ||
             !context.env.GOOGLE_CLIENT_SECRET) {
-            return authConfigError(context, GOOGLE_CONFIG_ERROR_MESSAGE)
+            return authConfigError(
+                context,
+                GOOGLE_LOGIN_UNAVAILABLE_ERROR_MESSAGE,
+                "Missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET",
+            )
         }
 
         // ログイン完了後の戻り先（同一オリジンのパス・クエリ・ハッシュのみ）
@@ -395,14 +424,22 @@ export function createApp(dependencies: AppDependencies = {}) {
     app.onError((error, context) => {
         logUnhandledApiError(context, error)
 
-        // 認証秘密鍵の不足は設定で解決できるため専用の503応答にする
+        // 認証秘密鍵の不足は利用者へ汎用503応答を返し、原因はログへ記録
         if (isMissingAuthSecret(error)) {
-            return authConfigError(context, AUTH_SECRET_ERROR_MESSAGE)
+            return authConfigError(
+                context,
+                AUTH_UNAVAILABLE_ERROR_MESSAGE,
+                "Missing AUTH_SECRET",
+            )
         }
 
-        // アカウントIDのハッシュ化鍵が無い場合も設定不足として503を返す
+        // アカウントIDのハッシュ化鍵が無い場合も汎用503応答を返す
         if (isMissingAccountIdHashSecret(error)) {
-            return authConfigError(context, ACCOUNT_ID_HASH_SECRET_ERROR_MESSAGE)
+            return authConfigError(
+                context,
+                AUTH_UNAVAILABLE_ERROR_MESSAGE,
+                "Missing ACCOUNT_ID_HASH_SECRET",
+            )
         }
 
         return context.json(

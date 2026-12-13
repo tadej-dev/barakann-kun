@@ -627,6 +627,51 @@ describe("SQL結合テスト", () => {
 
         await adapter.deleteSession!("raw-session-token")
         expect(await adapter.getSessionAndUser!("raw-session-token")).toBeNull()
+
+        // 新規セッション作成時に同一ユーザーの期限切れセッションだけを掃除し、他行は残す
+        const otherUser = await adapter.createUser!({
+            id: "",
+            name: null,
+            email: "",
+            emailVerified: null,
+            image: null,
+        })
+        const pastExpires = new Date("2020-01-01T00:00:00.000Z") // 期限切れ日時
+        const futureExpires = new Date("2099-01-01T00:00:00.000Z") // 有効期限内の日時
+        await adapter.createSession!({
+            sessionToken: "user-expired-token",
+            userId: createdUser.id,
+            expires: pastExpires,
+        })
+        await adapter.createSession!({
+            sessionToken: "user-active-token",
+            userId: createdUser.id,
+            expires: futureExpires,
+        })
+        await adapter.createSession!({
+            sessionToken: "other-user-expired-token",
+            userId: otherUser.id,
+            expires: pastExpires,
+        })
+
+        // createdUserの新しいセッションを作成すると、同一ユーザーの期限切れ行のみ削除される
+        await adapter.createSession!({
+            sessionToken: "user-new-token",
+            userId: createdUser.id,
+            expires: futureExpires,
+        })
+
+        // createdUserには有効セッション2件のみが残り、期限切れ1件は削除されている
+        const createdUserCount = context.sqlite.prepare(
+            "SELECT COUNT(*) AS count FROM sessions WHERE user_id = ?",
+        ).get(createdUser.id) as {count: number}
+        expect(createdUserCount.count).toBe(2)
+
+        // 別ユーザーの期限切れセッションは誤って削除されない
+        const otherUserCount = context.sqlite.prepare(
+            "SELECT COUNT(*) AS count FROM sessions WHERE user_id = ?",
+        ).get(otherUser.id) as {count: number}
+        expect(otherUserCount.count).toBe(1)
     })
 
     // isMissingSavedBuildSchemaErrorが0069のupdate_token列不足も検知できることを確認

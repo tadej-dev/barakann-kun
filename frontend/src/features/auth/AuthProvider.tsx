@@ -10,6 +10,7 @@ import {
     deleteAccount as deleteAuthAccount,
     fetchAuthSession,
     getCurrentCallbackUrl,
+    isSafeLoginRedirectUrl,
     logout as logoutAuthSession,
     startGoogleLogin,
     updateDisplayName as updateAuthDisplayName,
@@ -74,7 +75,12 @@ export function AuthProvider({children}: AuthProviderProps) {
             // サーバーが発行したGoogle認証URL
             const loginUrl = await startGoogleLogin(getCurrentCallbackUrl())
 
-            // URL取得後の遷移はAuth.js/Google側へ任せ、戻り先はAPIが発行した値を使う
+            // 危険なスキーム（javascript:等）やHTTPS環境でのHTTPダウングレードを遷移前に遮断
+            if (!isSafeLoginRedirectUrl(loginUrl)) {
+                throw new Error("Googleログインの開始に失敗しました")
+            }
+
+            // 検証済みURLのみへ遷移し、戻り先はAPIが発行した値を使う
             window.location.assign(loginUrl)
         } catch (error) {
             setActionError({

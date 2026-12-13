@@ -1,6 +1,10 @@
 import {describe, expect, it} from "vitest"
 
-import {parseCsrfToken, verifyCsrfToken} from "../src/auth/csrf"
+import {
+    parseCsrfToken,
+    timingSafeEqualStrings,
+    verifyCsrfToken,
+} from "../src/auth/csrf"
 import {isJsonContentType} from "../src/routes/route-helpers"
 
 // CSRFハッシュの計算に使うテスト用の秘密鍵
@@ -200,5 +204,22 @@ describe("isJsonContentType", () => {
         ])
 
         expect(await verifyCsrfToken(request, SECRET, TOKEN)).toBe(false)
+    })
+})
+
+// 定時間文字列比較が一致・不一致・長さ違いを正しく判定することを検証
+describe("timingSafeEqualStrings", () => {
+    // 同一文字列のみtrueを返すことを確認
+    it("完全一致する文字列をtrueと判定", () => {
+        expect(timingSafeEqualStrings("abcdef0123", "abcdef0123")).toBe(true)
+        expect(timingSafeEqualStrings("", "")).toBe(true)
+    })
+
+    // 1文字違い・長さ違い・空文字比較はすべてfalseを返すことを確認
+    it("不一致や長さの異なる文字列をfalseと判定", () => {
+        expect(timingSafeEqualStrings("abcdef0123", "abcdef0124")).toBe(false)
+        expect(timingSafeEqualStrings("abcdef0123", "bbcdef0123")).toBe(false)
+        expect(timingSafeEqualStrings("abcdef", "abcde")).toBe(false)
+        expect(timingSafeEqualStrings("abc", "")).toBe(false)
     })
 })

@@ -4,6 +4,7 @@ import {
     getUserId,
     hasValidCsrfToken,
     invalidCsrf,
+    payloadTooLarge,
     readJson,
     unauthenticated,
     type ApiRouteContext,
@@ -33,13 +34,15 @@ function invalidPayload(context: ConfigOrderContext) {
     )
 }
 
-// 表示順機能のマイグレーション未適用の案内応答
+// 表示順スキーマ未適用時の503応答（内部DB構成はログのみへ記録）
 function migrationRequired(context: ConfigOrderContext) {
+    console.error("Config order schema is unavailable; D1 migration required")
+
     return context.json(
         {
             error: {
                 code: "CONFIG_ORDER_MIGRATION_REQUIRED",
-                message: "構成の並び順保存機能が未適用です。apiでD1マイグレーションを実行してください",
+                message: "現在並び順の保存機能を利用できません。しばらくしてからもう一度お試しください",
             },
         },
         503,
@@ -84,7 +87,14 @@ configOrderRoute.put("/", async (context) => {
         return unauthenticated(context)
     }
 
-    const payload = await readJson(context)
+    const body = await readJson(context)
+
+    // 本文サイズが上限を超える場合の413応答
+    if (!body.ok) {
+        return payloadTooLarge(context)
+    }
+
+    const payload = body.value
 
     // 並び替えもサーバー状態を変更するためCSRF検証を行う
     if (!(await hasValidCsrfToken(context, payload))) {

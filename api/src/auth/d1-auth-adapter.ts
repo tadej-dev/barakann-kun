@@ -356,24 +356,31 @@ export function createD1AuthAdapter(
             return loadAccount(providerAccountId, provider)
         },
 
-        // セッショントークンのハッシュと有効期限を保存
+        // セッショントークンのハッシュと有効期限を保存し、同一ユーザーの期限切れ行を掃除
         async createSession(session) {
             // Cookieの平文トークンを保存せずSHA-256ハッシュだけをD1へ保存
             const tokenHash = await hashSessionToken(session.sessionToken)
             const timestamp = new Date().toISOString()
 
-            await database.prepare(
-                `INSERT INTO sessions (
-                     id, user_id, token_hash, expires_at, created_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?)`,
-            ).bind(
-                crypto.randomUUID(),
-                session.userId,
-                tokenHash,
-                session.expires.toISOString(),
-                timestamp,
-                timestamp,
-            ).run()
+            // 期限切れセッション削除と新規作成を1バッチにまとめ、D1クエリ数を増やさず衛生を保つ
+            await database.batch([
+                database.prepare(
+                    `DELETE FROM sessions
+                     WHERE user_id = ? AND expires_at <= ?`,
+                ).bind(session.userId, timestamp),
+                database.prepare(
+                    `INSERT INTO sessions (
+                         id, user_id, token_hash, expires_at, created_at, updated_at
+                     ) VALUES (?, ?, ?, ?, ?, ?)`,
+                ).bind(
+                    crypto.randomUUID(),
+                    session.userId,
+                    tokenHash,
+                    session.expires.toISOString(),
+                    timestamp,
+                    timestamp,
+                ),
+            ])
 
             return session
         },

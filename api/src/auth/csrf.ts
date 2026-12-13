@@ -17,6 +17,21 @@ export function parseCsrfToken(payload: unknown): string | null {
 }
 
 
+// 2つの文字列をUTF-8バイト列として定時間で比較し、タイミング差による推測を防ぐ
+export function timingSafeEqualStrings(left: string, right: string): boolean {
+    const encoder = new TextEncoder()
+    const leftBytes = encoder.encode(left) // 比較元のバイト列
+    const rightBytes = encoder.encode(right) // 比較先のバイト列
+    const maxLength = Math.max(leftBytes.length, rightBytes.length) // 比較する最大バイト長
+    let diff = leftBytes.length ^ rightBytes.length // 長さ差分と各バイト差分の累積値
+
+    for (let index = 0; index < maxLength; index += 1) {
+        diff |= (leftBytes[index] ?? 0) ^ (rightBytes[index] ?? 0)
+    }
+
+    return diff === 0
+}
+
 // リクエストCookieから指定名の値を取り出す
 function readCookie(cookieHeader: string, name: string): string | null {
     for (const item of cookieHeader.split(";")) {
@@ -104,7 +119,7 @@ export async function verifyCsrfToken(
             (byte) => byte.toString(16).padStart(2, "0"),
         ).join("")
 
-        return cookieHash === expectedHash
+        return timingSafeEqualStrings(cookieHash, expectedHash)
     } catch {
         // 壊れたCookieや不正なエンコードは検証失敗として扱う
         return false

@@ -3,6 +3,7 @@
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react"
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
 
+import {isSafeLoginRedirectUrl} from "@/features/auth/authApi"
 import {AuthProvider} from "@/features/auth/AuthProvider"
 import {useAuth} from "@/features/auth/useAuth"
 import {createQueryWrapper} from "../../helpers/queryWrapper"
@@ -12,24 +13,31 @@ const {
     deleteAccountApi,
     fetchAuthSessionApi,
     logoutApi,
+    startGoogleLoginApi,
     updateDisplayNameApi,
 } = vi.hoisted(() => ({
     deleteAccountApi: vi.fn(),
     fetchAuthSessionApi: vi.fn(),
     logoutApi: vi.fn(),
+    startGoogleLoginApi: vi.fn(),
     updateDisplayNameApi: vi.fn(),
 }))
 
-// 各テストで使うAPIの最小限の実装
-vi.mock("@/features/auth/authApi", () => ({
-    deleteAccount: deleteAccountApi,
-    fetchAuthSession: fetchAuthSessionApi,
-    getCurrentCallbackUrl: vi.fn(() => "/"),
-    login: vi.fn(),
-    logout: logoutApi,
-    startGoogleLogin: vi.fn(),
-    updateDisplayName: updateDisplayNameApi,
-}))
+// 各テストで使うAPIの最小限の実装（URL検証ヘルパーは実実装をそのまま使う）
+vi.mock("@/features/auth/authApi", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/features/auth/authApi")>()
+
+    return {
+        ...actual,
+        deleteAccount: deleteAccountApi,
+        fetchAuthSession: fetchAuthSessionApi,
+        getCurrentCallbackUrl: vi.fn(() => "/"),
+        login: vi.fn(),
+        logout: logoutApi,
+        startGoogleLogin: startGoogleLoginApi,
+        updateDisplayName: updateDisplayNameApi,
+    }
+})
 
 // ログアウトの戻り値を画面に出すだけの確認用コンポーネント
 function Probe() {
@@ -60,6 +68,7 @@ describe("AuthProvider", () => {
             user: null,
         })
         logoutApi.mockReset()
+        startGoogleLoginApi.mockReset()
         updateDisplayNameApi.mockReset()
     })
 
@@ -176,5 +185,96 @@ describe("AuthProvider", () => {
             expect(screen.getByTestId("state").textContent)
                 .toBe("unauthenticated:none")
         })
+    })
+
+    // 危険なスキームの遷移先URLが返った場合はwindow.location.assignを呼ばずエラー状態にする
+    it("危険なスキームのログイン遷移先URLを拒否しエラー状態にする", async () => {
+        // window.location.assignの呼び出し有無を監視するモック
+        const assignSpy = vi.fn()
+        vi.stubGlobal("location", {
+            ...window.location,
+            assign: assignSpy,
+        })
+        startGoogleLoginApi.mockResolvedValue("javascript:alert(1)")
+
+        // ログイン開始とエラー表示を確認するコンポーネント
+        function LoginProbe() {
+            const {errorMessage, login, status} = useAuth()
+
+            return (
+                <div>
+                    <div data-testid="login-state">{status}:{errorMessage}</div>
+                    <button type="button" onClick={() => void login()}>
+                        ログイン開始
+                    </button>
+                </div>
+            )
+        }
+
+        try {
+            render(<AuthProvider><LoginProbe /></AuthProvider>, {
+                wrapper: createQueryWrapper(),
+            })
+
+            await waitFor(() => {
+                expect(screen.getByTestId("login-state").textContent)
+                    .toBe("unauthenticated:")
+            })
+
+            await act(async () => {
+                fireEvent.click(screen.getByRole("button", {name: "ログイン開始"}))
+            })
+
+            await waitFor(() => {
+                expect(screen.getByTestId("login-state").textContent)
+                    .toBe("error:Googleログインの開始に失敗しました")
+            })
+            expect(assignSpy).not.toHaveBeenCalled()
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
+})
+
+// ログイン遷移先URLのスキーム検証を正常系・異常系で確認
+describe("isSafeLoginRedirectUrl", () => {
+    const prodLocation = { // 本番HTTPS環境を模したLocation
+        protocol: "https:",
+        hostname: "barakann-kun.example",
+        origin: "https://barakann-kun.example",
+    }
+    const localLocation = { // ローカル開発HTTP環境を模したLocation
+        protocol: "http:",
+        hostname: "localhost",
+        origin: "http://localhost:5173",
+    }
+
+    // HTTPS・同一オリジン相対パス・ローカルHTTP環境でのHTTPを許可
+    it("安全なHTTPS・同一オリジン相対パス・ローカルHTTP遷移を許可", () => {
+        expect(isSafeLoginRedirectUrl(
+            "https://accounts.google.com/o/oauth2/v2/auth",
+            prodLocation,
+        )).toBe(true)
+        expect(isSafeLoginRedirectUrl("/api/auth/signin", prodLocation)).toBe(true)
+        expect(isSafeLoginRedirectUrl(
+            "http://127.0.0.1:8788/authorize",
+            localLocation,
+        )).toBe(true)
+    })
+
+    // 危険なスキーム・プロトコル相対・HTTPS環境からのHTTPダウングレードを拒否
+    it("危険なスキームやHTTPS環境でのHTTPダウングレードを拒否", () => {
+        expect(isSafeLoginRedirectUrl("javascript:alert(1)", prodLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl("JAVASCRIPT:alert(1)", prodLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl("data:text/html,<script>", prodLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl("//evil.example/login", prodLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl("/\\evil.example/login", prodLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl("http://accounts.google.com/auth", prodLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl("http://evil.example/login", localLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl("https://accounts.google.com/auth\r\nfoo", prodLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl("/api/auth\t/signin", prodLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl("/api/auth\u0000/signin", prodLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl("", prodLocation)).toBe(false)
+        expect(isSafeLoginRedirectUrl(" https://accounts.google.com", prodLocation)).toBe(false)
     })
 })

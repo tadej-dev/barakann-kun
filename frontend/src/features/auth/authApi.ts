@@ -138,6 +138,73 @@ function parseAuthSession(payload: unknown): AuthSession {
     }
 }
 
+// ローカル開発・E2E実行環境でHTTP遷移を許可するホスト名一覧
+const LOCAL_HTTP_HOSTNAMES = new Set(["localhost", "127.0.0.1"])
+
+// URL文字列にASCII制御文字（改行・タブ・NULL等）が含まれるか判定
+function containsControlCharacter(value: string): boolean {
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index)
+
+        // C0制御文字（0x00〜0x1F）またはDEL（0x7F）を検出
+        if (code <= 0x1f || code === 0x7f) {
+            return true
+        }
+    }
+
+    return false
+}
+
+// ログイン遷移先URLが安全なスキームまたは同一オリジン相対パスかを検証
+export function isSafeLoginRedirectUrl(
+    url: string,
+    currentLocation: Pick<Location, "protocol" | "hostname" | "origin"> = window.location,
+): boolean {
+    // 空文字・前後空白・制御文字を含むURLは不正とみなす
+    if (url.length === 0 || url.trim() !== url || containsControlCharacter(url)) {
+        return false
+    }
+
+    // プロトコル相対URL（//evil.example等）やバックスラッシュ始まりは拒否
+    if (url.startsWith("//") || url.startsWith("/\\")) {
+        return false
+    }
+
+    // 同一オリジン相対パスは解決後のオリジン一致を確認して許可
+    if (url.startsWith("/")) {
+        try {
+            return new URL(url, currentLocation.origin).origin === currentLocation.origin
+        } catch {
+            // 相対パスとして解決できない文字列は拒否
+            return false
+        }
+    }
+
+    try {
+        const parsed = new URL(url)
+
+        // HTTPSスキームは本番OAuth認可画面として許可
+        if (parsed.protocol === "https:") {
+            return true
+        }
+
+        // HTTPスキームはローカルHTTP環境かつ遷移先もローカルホストの場合のみ許可
+        if (
+            parsed.protocol === "http:" &&
+            currentLocation.protocol === "http:" &&
+            LOCAL_HTTP_HOSTNAMES.has(currentLocation.hostname) &&
+            LOCAL_HTTP_HOSTNAMES.has(parsed.hostname)
+        ) {
+            return true
+        }
+
+        return false
+    } catch {
+        // URLとして解釈できない文字列は拒否
+        return false
+    }
+}
+
 // 現在画面へ戻るための相対URL
 export function getCurrentCallbackUrl(): string {
     // 外部プロバイダーから戻った後も、検索条件・ハッシュを含めて現在画面を復元する。

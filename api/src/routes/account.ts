@@ -9,6 +9,7 @@ import {
     getUserId,
     hasValidCsrfToken,
     invalidCsrf,
+    payloadTooLarge,
     readJson,
     unauthenticated,
     type ApiRouteContext,
@@ -97,7 +98,14 @@ accountRoute.patch("/", async (context) => {
         return unauthenticated(context)
     }
 
-    const payload = await readJson(context)
+    const body = await readJson(context)
+
+    // 本文サイズが上限を超える場合の413応答
+    if (!body.ok) {
+        return payloadTooLarge(context)
+    }
+
+    const payload = body.value
 
     // 表示名の変更は状態変更のためCSRFトークンを検証
     if (!(await hasValidCsrfToken(context, payload))) {
@@ -140,7 +148,14 @@ accountRoute.delete("/", async (context) => {
         return unauthenticated(context)
     }
 
-    const payload = await readJson(context)
+    const body = await readJson(context)
+
+    // 本文サイズが上限を超える場合の413応答
+    if (!body.ok) {
+        return payloadTooLarge(context)
+    }
+
+    const payload = body.value
 
     // アカウント削除は状態変更のためCSRFトークンを検証
     if (!(await hasValidCsrfToken(context, payload))) {
