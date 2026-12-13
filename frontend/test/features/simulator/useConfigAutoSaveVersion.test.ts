@@ -5,12 +5,12 @@ import {act, cleanup, renderHook} from "@testing-library/react"
 
 import type {SavedBuild} from "@/api/savedBuilds"
 import type {ConfigCollection} from "@/features/simulator/useConfigCollection"
-import {useConfigAutoSave} from "@/features/simulator/useConfigAutoSave"
+import {
+    AUTO_SAVE_DELAY_MS,
+    useConfigAutoSave,
+} from "@/features/simulator/useConfigAutoSave"
 import type {SelectedParts} from "@/features/simulator/simulatorTypes"
 import type {Part} from "@/types/part"
-
-// 自動保存の待ち時間（useConfigAutoSaveのAUTO_SAVE_DELAY_MSと同じ値）
-const AUTO_SAVE_DELAY_MS = 800
 
 // テスト用パーツ
 function createPart(): Part {

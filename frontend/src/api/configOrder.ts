@@ -1,4 +1,4 @@
-import {fetchCsrfToken} from "@/features/auth/authApi"
+import {executeWithCsrfToken} from "@/features/auth/authApi"
 import {isRecord} from "@/api/responseValidation"
 
 // 構成表示順APIのエラー
@@ -153,17 +153,18 @@ export async function fetchConfigOrder(
 export async function saveConfigOrder(
     items: string[],
 ): Promise<string[]> {
-    // 保存前にCSRFを取得し、並び順変更も認証済みセッションの操作として送信
-    const csrfToken = await fetchCsrfToken()
-    const response = await fetch("/api/config-order", {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({items, csrfToken}),
-    })
+    // キャッシュ済みCSRFトークンで並び順変更を送信し、CSRF不一致時だけ1回再試行
+    const response = await executeWithCsrfToken((csrfToken) =>
+        fetch("/api/config-order", {
+            method: "PUT",
+            credentials: "same-origin",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({items, csrfToken}),
+        }),
+    )
 
     // 保存に失敗した場合はAPIエラー本文のコードを保持して例外化
     if (!response.ok) {

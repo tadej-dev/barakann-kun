@@ -2,6 +2,7 @@ import {Hono} from "hono"
 
 import type {AppEnv} from "../app-env"
 import {parseCategory, parsePartIds} from "../schemas/parts"
+import {PUBLIC_CATALOG_CACHE_CONTROL} from "./route-helpers"
 
 // パーツ一覧とID指定取得API
 export const partsRoute = new Hono<AppEnv>()
@@ -30,6 +31,9 @@ partsRoute.get("/by-ids", async (context) => {
         parsedIds.data,
     )
 
+    // 正常応答のみブラウザキャッシュを許可し、エラー応答はキャッシュしない
+    context.header("Cache-Control", PUBLIC_CATALOG_CACHE_CONTROL)
+
     return context.json(parts)
 })
 
@@ -56,6 +60,9 @@ partsRoute.get("/", async (context) => {
     const parts = await context.var.catalogRepository.findPartsByCategory(
         parsedCategory.data,
     )
+
+    // 正常応答のみブラウザキャッシュを許可し、エラー応答はキャッシュしない
+    context.header("Cache-Control", PUBLIC_CATALOG_CACHE_CONTROL)
 
     return context.json(parts)
 })

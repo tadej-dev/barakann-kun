@@ -97,4 +97,45 @@ describe("configOrder API", () => {
             "構成表示順のレスポンスを解釈できませんでした",
         )
     })
+
+    // 連続保存ではCSRFトークンを再利用し、403 CSRF不一致時だけ再取得して再試行
+    it("連続保存でCSRFトークンを再利用し、403不一致時のみ再取得して再試行する", async () => {
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                csrfToken: "csrf-1",
+            }), {headers: {"content-type": "application/json"}}))
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                items: ["config:1", "config:2"],
+            }), {headers: {"content-type": "application/json"}}))
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                error: {
+                    code: "INVALID_CSRF_TOKEN",
+                    message: "不正なリクエストです",
+                },
+            }), {status: 403, headers: {"content-type": "application/json"}}))
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                csrfToken: "csrf-2",
+            }), {headers: {"content-type": "application/json"}}))
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                items: ["config:2", "config:1"],
+            }), {headers: {"content-type": "application/json"}}))
+        vi.stubGlobal("fetch", fetchMock)
+
+        await expect(saveConfigOrder(["config:1", "config:2"]))
+            .resolves.toEqual(["config:1", "config:2"])
+        await expect(saveConfigOrder(["config:2", "config:1"]))
+            .resolves.toEqual(["config:2", "config:1"])
+        expect(fetchMock).toHaveBeenCalledTimes(5)
+        expect(fetchMock).toHaveBeenNthCalledWith(
+            5,
+            "/api/config-order",
+            expect.objectContaining({
+                method: "PUT",
+                body: JSON.stringify({
+                    items: ["config:2", "config:1"],
+                    csrfToken: "csrf-2",
+                }),
+            }),
+        )
+    })
 })

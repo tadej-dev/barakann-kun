@@ -14,8 +14,8 @@ import type {
     SelectedParts,
 } from "@/features/simulator/simulatorTypes"
 
-// 保存待ち時間
-const AUTO_SAVE_DELAY_MS = 800
+// パーツ比較中の細切れ保存を抑える自動保存の待ち時間（2秒）
+export const AUTO_SAVE_DELAY_MS = 2000
 
 // useConfigAutoSaveが受け取るプロパティ
 type UseConfigAutoSaveProps = {

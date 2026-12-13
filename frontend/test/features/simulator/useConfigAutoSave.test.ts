@@ -11,12 +11,12 @@ import {
 import type {Part} from "@/types/part"
 import {useLocalConfigCollection} from "@/features/saved-builds/useLocalConfigCollection"
 import type {ConfigCollection} from "@/features/simulator/useConfigCollection"
-import {useConfigAutoSave} from "@/features/simulator/useConfigAutoSave"
+import {
+    AUTO_SAVE_DELAY_MS,
+    useConfigAutoSave,
+} from "@/features/simulator/useConfigAutoSave"
 import type {SelectedParts} from "@/features/simulator/simulatorTypes"
 import {loadLocalConfigCollection} from "@/lib/simulator-storage"
-
-// 自動保存の待ち時間（ミリ秒）
-const AUTO_SAVE_DELAY_MS = 800
 
 // 自動保存テスト用のパーツを生成
 function createPart(id: number, price = 1000, weight = 200): Part {
@@ -184,7 +184,7 @@ describe("useConfigAutoSave（未ログイン時）", () => {
             result.current.setSelectedParts({frame: createPart(10)})
         })
 
-        // 800ms後に保存が始まる
+        // 2000ms後に保存が始まる
         await act(async () => {
             await vi.advanceTimersByTimeAsync(AUTO_SAVE_DELAY_MS)
         })
@@ -365,7 +365,7 @@ describe("useConfigAutoSave（未ログイン時）", () => {
             },
         )
 
-        // 800ms未満で構成Bへ切り替え、待機中の構成A編集が即時保存されることを確認
+        // 2000ms未満で構成Bへ切り替え、待機中の構成A編集が即時保存されることを確認
         await act(async () => {
             await vi.advanceTimersByTimeAsync(200)
             rerender({
@@ -437,7 +437,7 @@ describe("useConfigAutoSave（未ログイン時）", () => {
             },
         )
 
-        // 800ms未満で空へ戻してReactへ反映した後、構成Bへ切り替え
+        // 2000ms未満で空へ戻してReactへ反映した後、構成Bへ切り替え
         await act(async () => {
             await vi.advanceTimersByTimeAsync(200)
             rerender({
@@ -553,5 +553,64 @@ describe("useConfigAutoSave（未ログイン時）", () => {
         expect(saveCalls.mock.calls[2]?.[0]).toEqual([
             {slotKey: "frame", partId: 11, price: 1000, weight: 200},
         ])
+    })
+
+    // 延長後の待機時間（2000ms）の直前までは保存せず、到達時に1回だけ保存
+    it("待機時間1999msでは保存されず2000ms到達で保存される", async () => {
+        // 保存呼び出しを記録するスパイ
+        const saveCalls = vi.fn()
+
+        const {result} = renderHook(() => {
+            const [selectedParts, setSelectedParts] = useState<SelectedParts>({
+                frame: createPart(1),
+            })
+            const config: SavedBuild = {
+                id: "config-1",
+                name: "構成1",
+                version: 1,
+                createdAt: "2026-08-10T00:00:00.000Z",
+                updatedAt: "2026-08-10T00:00:00.000Z",
+                parts: [{slotKey: "frame", partId: 1, price: 1000, weight: 200}],
+            }
+            const updateConfig = useCallback(async (
+                target: SavedBuild,
+                parts: SavedBuildPart[],
+            ) => {
+                saveCalls(parts)
+                return {...target, version: target.version + 1, parts}
+            }, [])
+            const collection = {
+                configs: [config],
+                configsOperation: null,
+                updateConfig,
+            } as unknown as ConfigCollection
+
+            useConfigAutoSave({
+                collection,
+                selectedParts,
+                activeConfigId: "config-1",
+                isConfigLoading: false,
+                isActiveConfigLoaded: true,
+                autoSaveEnabled: true,
+            })
+
+            return {setSelectedParts}
+        })
+
+        act(() => {
+            result.current.setSelectedParts({frame: createPart(2)})
+        })
+
+        // 1999ms経過時点ではまだ保存されない（旧800msより長く待てていることも併せて検証）
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1999)
+        })
+        expect(saveCalls).not.toHaveBeenCalled()
+
+        // 残り1ms経過で2000msに到達し、1回だけ保存される
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1)
+        })
+        expect(saveCalls).toHaveBeenCalledTimes(1)
     })
 })

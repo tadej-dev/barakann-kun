@@ -1,4 +1,4 @@
-import {fetchCsrfToken} from "@/features/auth/authApi"
+import {executeWithCsrfToken} from "@/features/auth/authApi"
 import {
     isNonNegativeFiniteNumber,
     isPartSlotKey,
@@ -284,19 +284,21 @@ export async function createSavedBuild(
     parts: SavedBuildPartInput[],
     signal?: AbortSignal,
 ): Promise<SavedBuild> {
-    // D1の保存APIはCookie認証に加えてCSRFトークンを要求
-    const csrfToken = await fetchCsrfToken()
-    // 作成操作では、入力名と選択中スロットを同じリクエストへまとめる
-    const response = await fetch("/api/builds", {
-        method: "POST",
-        credentials: "same-origin",
-        signal,
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({name, parts, csrfToken}),
-    })
+    // D1の保存APIはCookie認証とキャッシュ済みCSRFトークンを送信し、CSRF不一致時だけ1回再試行
+    const response = await executeWithCsrfToken(
+        (csrfToken) =>
+            fetch("/api/builds", {
+                method: "POST",
+                credentials: "same-origin",
+                signal,
+                headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({name, parts, csrfToken}),
+            }),
+        {signal},
+    )
 
     // 上限超過・不正パーツ・マイグレーション未適用をコード付きで返す
     if (!response.ok) {
@@ -315,17 +317,18 @@ export async function updateSavedBuild(
     name: string,
     parts: SavedBuildPartInput[],
 ): Promise<SavedBuild> {
-    // versionを含めたPUTで、別端末の編集を検知できるようにする
-    const csrfToken = await fetchCsrfToken()
-    const response = await fetch(`/api/builds/${encodeURIComponent(buildId)}`, {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({name, version, parts, csrfToken}),
-    })
+    // versionを含めたPUTをキャッシュ済みCSRFトークンで送信し、CSRF不一致時だけ1回再試行
+    const response = await executeWithCsrfToken((csrfToken) =>
+        fetch(`/api/builds/${encodeURIComponent(buildId)}`, {
+            method: "PUT",
+            credentials: "same-origin",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({name, version, parts, csrfToken}),
+        }),
+    )
 
     // 上書きに失敗した場合はエラー本文のコードを保持して例外化
     if (!response.ok) {
@@ -343,17 +346,18 @@ export async function renameSavedBuild(
     version: number,
     name: string,
 ): Promise<SavedBuild> {
-    // パーツを送らず名前だけをPATCHし、保存済みスナップショットを維持
-    const csrfToken = await fetchCsrfToken()
-    const response = await fetch(`/api/builds/${encodeURIComponent(buildId)}`, {
-        method: "PATCH",
-        credentials: "same-origin",
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({name, version, csrfToken}),
-    })
+    // パーツを送らず名前だけをPATCHし、CSRF不一致時だけトークン再取得して1回再試行
+    const response = await executeWithCsrfToken((csrfToken) =>
+        fetch(`/api/builds/${encodeURIComponent(buildId)}`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({name, version, csrfToken}),
+        }),
+    )
 
     // 名称変更に失敗した場合はエラー本文のコードを保持して例外化
     if (!response.ok) {
@@ -370,17 +374,18 @@ export async function deleteSavedBuild(
     buildId: string,
     version: number,
 ): Promise<void> {
-    // version一致をサーバー側で確認し、古い画面からの削除を防ぐ
-    const csrfToken = await fetchCsrfToken()
-    const response = await fetch(`/api/builds/${encodeURIComponent(buildId)}`, {
-        method: "DELETE",
-        credentials: "same-origin",
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({version, csrfToken}),
-    })
+    // version一致をサーバー側で確認し、CSRF不一致時だけトークン再取得して1回再試行
+    const response = await executeWithCsrfToken((csrfToken) =>
+        fetch(`/api/builds/${encodeURIComponent(buildId)}`, {
+            method: "DELETE",
+            credentials: "same-origin",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({version, csrfToken}),
+        }),
+    )
 
     // 削除に失敗した場合はエラー本文のコードを保持して例外化
     if (!response.ok) {
