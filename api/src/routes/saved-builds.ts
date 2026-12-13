@@ -5,6 +5,7 @@ import {
     getUserId,
     hasValidCsrfToken,
     invalidCsrf,
+    payloadTooLarge,
     readJson,
     unauthenticated,
     type ApiRouteContext,
@@ -75,13 +76,15 @@ function invalidParts(
     )
 }
 
-// 保存構成関連マイグレーション未適用の案内応答
+// 保存構成スキーマ未適用時の503応答（内部DB構成はログのみへ記録）
 function migrationRequired(context: SavedBuildContext) {
+    console.error("Saved build schema is unavailable; D1 migration required")
+
     return context.json(
         {
             error: {
                 code: "SAVED_BUILD_MIGRATION_REQUIRED",
-                message: "構成保存機能が未適用です。apiでD1マイグレーションを実行してください",
+                message: "現在保存機能を利用できません。しばらくしてからもう一度お試しください",
             },
         },
         503,
@@ -157,7 +160,14 @@ savedBuildsRoute.post("/", async (context) => {
         return unauthenticated(context)
     }
 
-    const payload = await readJson(context)
+    const body = await readJson(context)
+
+    // 本文サイズが上限を超える場合の413応答
+    if (!body.ok) {
+        return payloadTooLarge(context)
+    }
+
+    const payload = body.value
 
     // 新規作成はサーバー状態を変更するためCSRF検証を行う
     if (!(await hasValidCsrfToken(context, payload))) {
@@ -285,7 +295,14 @@ savedBuildsRoute.put("/:buildId", async (context) => {
         return invalidBuildId(context)
     }
 
-    const payload = await readJson(context)
+    const body = await readJson(context)
+
+    // 本文サイズが上限を超える場合の413応答
+    if (!body.ok) {
+        return payloadTooLarge(context)
+    }
+
+    const payload = body.value
 
     // パーツと名前の一括更新前にCSRFトークンを照合
     if (!(await hasValidCsrfToken(context, payload))) {
@@ -376,7 +393,14 @@ savedBuildsRoute.patch("/:buildId", async (context) => {
         return invalidBuildId(context)
     }
 
-    const payload = await readJson(context)
+    const body = await readJson(context)
+
+    // 本文サイズが上限を超える場合の413応答
+    if (!body.ok) {
+        return payloadTooLarge(context)
+    }
+
+    const payload = body.value
 
     // パーツを変更しない操作でもCSRFとversionの検証を行う
     if (!(await hasValidCsrfToken(context, payload))) {
@@ -459,7 +483,14 @@ savedBuildsRoute.delete("/:buildId", async (context) => {
         return invalidBuildId(context)
     }
 
-    const payload = await readJson(context)
+    const body = await readJson(context)
+
+    // 本文サイズが上限を超える場合の413応答
+    if (!body.ok) {
+        return payloadTooLarge(context)
+    }
+
+    const payload = body.value
 
     // 削除は元に戻せないためCSRFとversionの両方を検証
     if (!(await hasValidCsrfToken(context, payload))) {
