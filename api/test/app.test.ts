@@ -401,6 +401,7 @@ describe("catalog API", () => {
         const response = await app.request("/api/categories")
 
         expect(response.status).toBe(200)
+        expect(response.headers.get("cache-control")).toBe("public, max-age=3600")
         expect(await response.json()).toEqual([category])
     })
 
@@ -408,6 +409,7 @@ describe("catalog API", () => {
         const response = await app.request("/api/parts?category=frame")
 
         expect(response.status).toBe(200)
+        expect(response.headers.get("cache-control")).toBe("public, max-age=3600")
         expect(await response.json()).toEqual([part])
     })
 
@@ -415,6 +417,7 @@ describe("catalog API", () => {
         const response = await app.request("/api/parts?category=FRAME!")
 
         expect(response.status).toBe(400)
+        expect(response.headers.get("cache-control")).toBeNull()
         expect(await response.json()).toMatchObject({
             error: {code: "INVALID_CATEGORY"},
         })
@@ -426,6 +429,7 @@ describe("catalog API", () => {
         )
 
         expect(response.status).toBe(200)
+        expect(response.headers.get("cache-control")).toBe("public, max-age=3600")
         expect(await response.json()).toEqual([part])
         expect(catalogRepository.lastPartIds).toEqual([1, 2])
     })
@@ -434,6 +438,7 @@ describe("catalog API", () => {
         const response = await app.request("/api/parts/by-ids?ids=0&ids=text")
 
         expect(response.status).toBe(400)
+        expect(response.headers.get("cache-control")).toBeNull()
         expect(await response.json()).toMatchObject({
             error: {code: "INVALID_PART_IDS"},
         })
@@ -452,6 +457,41 @@ describe("catalog API", () => {
         expect(await response.json()).toMatchObject({
             error: {code: "INVALID_PART_IDS"},
         })
+    })
+
+    // カタログリポジトリが例外を送出した500応答にはCache-Controlを付与しない
+    it("does not set Cache-Control on catalog 500 error responses", async () => {
+        const errorApp = createApp({
+            catalogRepository: {
+                // カテゴリー取得で異常終了を再現
+                findCategories: async () => {
+                    throw new Error("D1 unavailable")
+                },
+                // カテゴリー別パーツ取得で異常終了を再現
+                findPartsByCategory: async () => {
+                    throw new Error("D1 unavailable")
+                },
+                // ID指定パーツ取得で異常終了を再現
+                findPartsByIds: async () => {
+                    throw new Error("D1 unavailable")
+                },
+            },
+        })
+        // 全3つの公開カタログエンドポイントで500時にキャッシュ指示が付かないことを確認
+        for (const path of [
+            "/api/categories",
+            "/api/parts?category=frame",
+            "/api/parts/by-ids?ids=1",
+        ]) {
+            const response = await errorApp.request(
+                path,
+                {},
+                createAuthBindings(),
+            )
+
+            expect(response.status).toBe(500)
+            expect(response.headers.get("cache-control")).toBeNull()
+        }
     })
 
     it("returns a JSON 404 response", async () => {
@@ -1024,7 +1064,7 @@ describe("saved builds API", () => {
         expect(savedBuildRepository.lastUserId).toBe("user-1")
     })
 
-    // 全構成を返し、構成が無ければ初期構成を用意
+    // 既存の構成がある場合は全構成を返し、不要な初期構成作成を実行しない
     it("lists all configs with scope=all", async () => {
         savedBuildRepository.ensuredInitialConfig = false
 
@@ -1036,7 +1076,7 @@ describe("saved builds API", () => {
 
         expect(response.status).toBe(200)
         expect(await response.json()).toEqual(savedBuildRepository.builds)
-        expect(savedBuildRepository.ensuredInitialConfig).toBe(true)
+        expect(savedBuildRepository.ensuredInitialConfig).toBe(false)
         expect(savedBuildRepository.lastListScope).toBe("all")
     })
 
@@ -1071,6 +1111,110 @@ describe("saved builds API", () => {
         expect(response.status).toBe(409)
         expect(await response.json()).toMatchObject({
             error: {code: "SAVED_BUILD_LIMIT_EXCEEDED"},
+        })
+    })
+
+    // 既に構成があるユーザーでは初期構成作成の書き込みクエリを実行しないことを検証
+    it("skips ensureInitialConfig when builds already exist", async () => {
+        let ensureInitialCalls = 0 // ensureInitialConfigの呼び出し回数
+        let listAllCalls = 0 // listAllの呼び出し回数
+        const existingBuild: SavedBuild = { // 既存の保存構成
+            id: "11111111-1111-4111-8111-111111111111",
+            name: "構成1",
+            version: 1,
+            createdAt: "2026-08-10T00:00:00.000Z",
+            updatedAt: "2026-08-10T00:00:00.000Z",
+            parts: [],
+        }
+        const spyApp = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            savedBuildRepository: {
+                // 初期構成作成の呼び出し回数を記録
+                ensureInitialConfig: async () => {
+                    ensureInitialCalls += 1
+                },
+                // 既存構成一覧の取得回数を記録
+                listAll: async () => {
+                    listAllCalls += 1
+                    return [existingBuild]
+                },
+            } as unknown as SavedBuildRepository,
+        })
+        const response = await spyApp.request(
+            "/api/builds",
+            authenticatedRequest,
+            createAuthBindings(),
+        )
+
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual([existingBuild])
+        expect(ensureInitialCalls).toBe(0)
+        expect(listAllCalls).toBe(1)
+    })
+
+    // 構成が0件のユーザーでは初期構成を作成して一覧を取り直すことを検証
+    it("calls ensureInitialConfig and reloads when user has no builds", async () => {
+        let ensureInitialCalls = 0 // ensureInitialConfigの呼び出し回数
+        let listAllCalls = 0 // listAllの呼び出し回数
+        const initialBuild: SavedBuild = { // 初期構成作成後に返る構成
+            id: "22222222-2222-4222-8222-222222222222",
+            name: "構成1",
+            version: 1,
+            createdAt: "2026-08-10T00:00:00.000Z",
+            updatedAt: "2026-08-10T00:00:00.000Z",
+            parts: [],
+        }
+        const spyApp = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            savedBuildRepository: {
+                // 初期構成作成の呼び出し回数を記録
+                ensureInitialConfig: async () => {
+                    ensureInitialCalls += 1
+                },
+                // 1回目は空配列、初期構成作成後は1件を返す
+                listAll: async () => {
+                    listAllCalls += 1
+                    return ensureInitialCalls > 0 ? [initialBuild] : []
+                },
+            } as unknown as SavedBuildRepository,
+        })
+        const response = await spyApp.request(
+            "/api/builds",
+            authenticatedRequest,
+            createAuthBindings(),
+        )
+
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual([initialBuild])
+        expect(ensureInitialCalls).toBe(1)
+        expect(listAllCalls).toBe(2)
+    })
+
+    // 0件時のensureInitialConfigでスキーマ未適用エラーが出た場合も503を返す
+    it("returns 503 when ensureInitialConfig fails due to missing schema", async () => {
+        const migrationApp = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            savedBuildRepository: {
+                // 初期構成作成時のスキーマ不足を再現
+                ensureInitialConfig: async () => {
+                    throw new Error("D1_ERROR: no such table: saved_builds")
+                },
+                // 0件を返して初期構成作成分岐へ進める
+                listAll: async () => [],
+            } as unknown as SavedBuildRepository,
+        })
+        const response = await migrationApp.request(
+            "/api/builds",
+            authenticatedRequest,
+            createAuthBindings(),
+        )
+
+        expect(response.status).toBe(503)
+        expect(await response.json()).toMatchObject({
+            error: {code: "SAVED_BUILD_MIGRATION_REQUIRED"},
         })
     })
 

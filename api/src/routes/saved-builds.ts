@@ -125,9 +125,14 @@ savedBuildsRoute.get("/", async (context) => {
     let builds: SavedBuild[]
 
     try {
-        // 構成が1件も無い場合は、初期表示用の構成を用意
-        await context.var.savedBuildRepository.ensureInitialConfig(userId)
+        // 構成が既にある通常時は書き込み系SQLを走らせず一覧だけを取得
         builds = await context.var.savedBuildRepository.listAll(userId)
+
+        // 構成が1件も無い場合だけ初期表示用の構成を用意して一覧を取り直す
+        if (builds.length === 0) {
+            await context.var.savedBuildRepository.ensureInitialConfig(userId)
+            builds = await context.var.savedBuildRepository.listAll(userId)
+        }
     } catch (error) {
         const response = migrationResponse(context, error)
 

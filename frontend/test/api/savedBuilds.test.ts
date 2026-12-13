@@ -104,13 +104,12 @@ describe("savedBuilds API", () => {
         )
     })
 
-    // 上書き・削除も同じversion検証を通し、古い画面からの更新を防ぐ
-    it("上書きと削除にも競合検知用versionを送る", async () => {
-        // CSRF取得・上書き・CSRF取得・削除の応答を順に返すモック
+    // 連続する上書き・削除ではCSRFトークンをキャッシュ再利用しつつ、競合検知用versionを送る
+    it("上書きと削除にも競合検知用versionを送り、CSRFトークンを再利用する", async () => {
+        // 初回CSRF取得・上書き・削除の応答を順に返すモック
         const fetchMock = vi.fn()
             .mockResolvedValueOnce(csrfResponse())
             .mockResolvedValueOnce(jsonResponse({...BUILD, version: 2}))
-            .mockResolvedValueOnce(csrfResponse())
             .mockResolvedValueOnce(new Response(null, {status: 204}))
         vi.stubGlobal("fetch", fetchMock)
 
@@ -122,6 +121,7 @@ describe("savedBuilds API", () => {
         )
         await deleteSavedBuild(BUILD.id, 2)
 
+        expect(fetchMock).toHaveBeenCalledTimes(3)
         expect(fetchMock).toHaveBeenNthCalledWith(
             2,
             `/api/builds/${BUILD.id}`,
@@ -136,13 +136,51 @@ describe("savedBuilds API", () => {
             }),
         )
         expect(fetchMock).toHaveBeenNthCalledWith(
-            4,
+            3,
             `/api/builds/${BUILD.id}`,
             expect.objectContaining({
                 method: "DELETE",
                 body: JSON.stringify({
                     version: 2,
                     csrfToken: "csrf-token",
+                }),
+            }),
+        )
+    })
+
+    // キャッシュ済みCSRFが403 INVALID_CSRF_TOKENとなった場合は再取得して1回だけ上書きを再試行
+    it("上書きでキャッシュ済みCSRFが403不一致のときは再取得して再試行する", async () => {
+        // 更新後の構成
+        const updated = {...BUILD, version: 3}
+        // 1回目更新でキャッシュ作成・2回目403・CSRF再取得・再試行成功のモック
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(csrfResponse())
+            .mockResolvedValueOnce(jsonResponse({...BUILD, version: 2}))
+            .mockResolvedValueOnce(jsonResponse({
+                error: {
+                    code: "INVALID_CSRF_TOKEN",
+                    message: "不正なリクエストです",
+                },
+            }, 403))
+            .mockResolvedValueOnce(jsonResponse({csrfToken: "fresh-csrf"}))
+            .mockResolvedValueOnce(jsonResponse(updated))
+        vi.stubGlobal("fetch", fetchMock)
+
+        await updateSavedBuild(BUILD.id, 1, BUILD.name, [])
+        await expect(
+            updateSavedBuild(BUILD.id, 2, BUILD.name, []),
+        ).resolves.toEqual(updated)
+        expect(fetchMock).toHaveBeenCalledTimes(5)
+        expect(fetchMock).toHaveBeenNthCalledWith(
+            5,
+            `/api/builds/${BUILD.id}`,
+            expect.objectContaining({
+                method: "PUT",
+                body: JSON.stringify({
+                    name: BUILD.name,
+                    version: 2,
+                    parts: [],
+                    csrfToken: "fresh-csrf",
                 }),
             }),
         )

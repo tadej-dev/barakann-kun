@@ -50,6 +50,9 @@ function isQueryKeyActive(
     )
 }
 
+// 構成表示順キャッシュの有効時間（5分）
+const CONFIG_ORDER_STALE_TIME_MS = 5 * 60 * 1000
+
 // 構成の表示順を管理
 export function useConfigOrder({
     enabled,
@@ -74,6 +77,7 @@ export function useConfigOrder({
         queryKey,
         queryFn: ({signal}) => fetchConfigOrder(signal),
         enabled: isQueryEnabled,
+        staleTime: CONFIG_ORDER_STALE_TIME_MS,
     })
 
     // 表示順を再取得し、認証ユーザーの結果だけを反映

@@ -38,7 +38,6 @@ const AUTH_SESSION_QUERY_KEY = ["auth", "session"] as const
 const USER_SCOPED_QUERY_KEY_PREFIXES = [
     ["saved-builds"],
     ["config-order"],
-    ["migration-saved-builds"],
 ] as const
 
 // エラー型に依存しない画面表示用メッセージ

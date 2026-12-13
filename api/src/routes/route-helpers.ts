@@ -7,6 +7,9 @@ import {
     verifyCsrfToken,
 } from "../auth/csrf"
 
+// 公開カタログAPIの正常応答へ付与するブラウザキャッシュ指示（1時間）
+export const PUBLIC_CATALOG_CACHE_CONTROL = "public, max-age=3600"
+
 // 認証・CSRFを使うAPIルートで共通利用するContext型
 export type ApiRouteContext = Context<AppEnv>
 

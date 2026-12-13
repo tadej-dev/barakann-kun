@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import {cleanup, fireEvent, render as rtlRender, screen, waitFor} from "@testing-library/react"
+import {act, cleanup, fireEvent, render as rtlRender, screen, waitFor} from "@testing-library/react"
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
 
 import {createSavedBuild, fetchSavedBuilds} from "@/api/savedBuilds"
@@ -11,6 +11,10 @@ import {
 } from "@/lib/local-config-sync"
 import {saveLocalConfigCollection} from "@/lib/simulator-storage"
 import {SimulatorPage} from "@/pages/SimulatorPage"
+import {QueryClientProvider} from "@tanstack/react-query"
+
+import {useSavedBuilds} from "@/features/saved-builds/useSavedBuilds"
+import {createAppQueryClient} from "@/lib/queryClient"
 import {createQueryWrapper} from "../helpers/queryWrapper"
 
 // 各テストに独立したQueryClientProviderを付けて画面を描画
@@ -286,4 +290,180 @@ describe("SimulatorPage の構成引き継ぎ", () => {
         })
     })
 
+    // 移行判定とuseSavedBuildsが同じキャッシュキーを共有し、GET /api/buildsが二重発行されない
+    it("移行判定と保存構成一覧でGET /api/buildsを二重発行しない", async () => {
+        const serverBuild = createServerBuild(1)
+        saveLocalOrigin("user-1")
+        seedLocalConfigs([{
+            id: "local-1",
+            name: "ローカル構成",
+            parts: [{slotKey: "frame", partId: 1, price: 100, weight: 1000}],
+        }])
+        mockedFetchSavedBuilds.mockResolvedValue([serverBuild])
+
+        // SimulatorPageとuseSavedBuildsで共有するQueryClient
+        const sharedClient = createAppQueryClient()
+        // Simulator本体内のuseSavedBuilds購読を再現する子コンポーネント
+        function SavedBuildsSubscriber() {
+            const {builds} = useSavedBuilds({
+                enabled: true,
+                userId: "user-1",
+                reloadKey: 0,
+            })
+
+            return <div data-testid="subscriber-count">{builds.length}</div>
+        }
+
+        rtlRender(
+            <QueryClientProvider client={sharedClient}>
+                <SimulatorPage />
+                <SavedBuildsSubscriber />
+            </QueryClientProvider>,
+        )
+
+        await screen.findByText("構成をアカウントへ保存")
+        await waitFor(() => {
+            expect(screen.getByTestId("subscriber-count").textContent).toBe("1")
+        })
+        expect(mockedFetchSavedBuilds).toHaveBeenCalledTimes(1)
+    })
+
+    // 全件一致で移行ダイアログが出なかった後、通常編集でキャッシュが更新されても移行ダイアログは開かない
+    it("全件一致後に共有キャッシュが更新されても移行ダイアログを再表示しない", async () => {
+        // ローカルとサーバーで一致する初期パーツ
+        const parts = [{slotKey: "frame", partId: 1, price: 100, weight: 1000}]
+        const serverBuild = {...createServerBuild(1), name: "構成1", parts}
+        saveLocalOrigin("user-1")
+        seedLocalConfigs([{id: "local-1", name: "構成1", parts}])
+        mockedFetchSavedBuilds.mockResolvedValue([serverBuild])
+
+        const sharedClient = createAppQueryClient()
+        // 共有キャッシュの更新がReactの再描画へ反映されたことを観測する子コンポーネント
+        function SavedBuildsVersionObserver() {
+            const {builds} = useSavedBuilds({
+                enabled: true,
+                userId: "user-1",
+                reloadKey: 0,
+            })
+
+            return (
+                <div data-testid="subscriber-version">
+                    {builds[0]?.version ?? ""}
+                </div>
+            )
+        }
+
+        rtlRender(
+            <QueryClientProvider client={sharedClient}>
+                <SimulatorPage />
+                <SavedBuildsVersionObserver />
+            </QueryClientProvider>,
+        )
+
+        await screen.findByTestId("simulator")
+        await waitFor(() => {
+            expect(screen.getByTestId("subscriber-version").textContent).toBe("1")
+        })
+        expect(mockedFetchSavedBuilds).toHaveBeenCalledTimes(1)
+        expect(screen.queryByText("構成をアカウントへ保存")).toBeNull()
+
+        // 通常編集によるuseSavedBuildsのキャッシュ更新を再現し、再描画完了まで待機
+        act(() => {
+            sharedClient.setQueryData(["saved-builds", "user-1", 0], [
+                {
+                    ...serverBuild,
+                    version: 2,
+                    parts: [{slotKey: "frame", partId: 99, price: 200, weight: 900}],
+                },
+            ])
+        })
+
+        await waitFor(() => {
+            expect(screen.getByTestId("subscriber-version").textContent).toBe("2")
+        })
+        expect(screen.queryByText("構成をアカウントへ保存")).toBeNull()
+    })
+
+    // 移行完了後に画面遷移で再マウントしても、削除済みの旧reloadKey=0キャッシュが復活しない
+    it("移行完了後に再マウントしても旧reloadKeyのキャッシュを復活させない", async () => {
+        const initialEmptyBuild = {...createServerBuild(1), name: "構成1", parts: []}
+        const migratedBuild = {
+            id: "migrated-1",
+            name: "ローカル構成",
+            version: 1,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            parts: [{slotKey: "frame", partId: 1, price: 100, weight: 1000}],
+        }
+        saveLocalOrigin("user-1")
+        seedLocalConfigs([{
+            id: "local-1",
+            name: "ローカル構成",
+            parts: [{slotKey: "frame", partId: 1, price: 100, weight: 1000}],
+        }])
+        mockedFetchSavedBuilds
+            .mockResolvedValueOnce([initialEmptyBuild])
+            .mockResolvedValueOnce([migratedBuild])
+        mockedCreateSavedBuild.mockResolvedValue(migratedBuild)
+
+        const sharedClient = createAppQueryClient()
+        const firstMount = rtlRender(
+            <QueryClientProvider client={sharedClient}>
+                <SimulatorPage />
+            </QueryClientProvider>,
+        )
+
+        await screen.findByText("構成をアカウントへ保存")
+        fireEvent.click(screen.getByRole("button", {name: "選択した構成を保存"}))
+        await waitFor(() => {
+            expect(screen.queryByText("構成をアカウントへ保存")).toBeNull()
+        })
+        firstMount.unmount()
+
+        // 旧reloadKey=0のキャッシュは破棄済みのため、再マウント時は最新の構成を取得
+        rtlRender(
+            <QueryClientProvider client={sharedClient}>
+                <SimulatorPage />
+            </QueryClientProvider>,
+        )
+
+        await screen.findByTestId("simulator")
+        await waitFor(() => {
+            expect(mockedFetchSavedBuilds).toHaveBeenCalledTimes(2)
+        })
+        expect(screen.queryByText("構成をアカウントへ保存")).toBeNull()
+    })
+
+    // ログアウト保存などでlocalStorageの由来が後から書き換わっても、起動時の別アカウント構成を誤認しない
+    it("表示中にlocalStorageの由来が書き換わっても別アカウント構成で移行ダイアログを出さない", async () => {
+        saveLocalOrigin("user-2")
+        seedLocalConfigs([{
+            id: "local-1",
+            name: "別アカウント構成",
+            parts: [{slotKey: "frame", partId: 1, price: 100, weight: 1000}],
+        }])
+        mockedFetchSavedBuilds.mockResolvedValue([createServerBuild(1)])
+
+        const sharedClient = createAppQueryClient()
+        // 共有キャッシュへ既にログイン中ユーザーの構成が入っている状態を再現
+        sharedClient.setQueryData(["saved-builds", "user-1", 0], [createServerBuild(1)])
+        const rendered = rtlRender(
+            <QueryClientProvider client={sharedClient}>
+                <SimulatorPage />
+            </QueryClientProvider>,
+        )
+
+        await screen.findByTestId("simulator")
+        expect(screen.queryByText("構成をアカウントへ保存")).toBeNull()
+
+        // ログアウト処理中の保存でlocalStorageの由来がログイン中ユーザーへ書き換わった状況を再現
+        saveLocalOrigin("user-1")
+        rendered.rerender(
+            <QueryClientProvider client={sharedClient}>
+                <SimulatorPage />
+            </QueryClientProvider>,
+        )
+
+        expect(screen.queryByText("構成をアカウントへ保存")).toBeNull()
+    })
 })

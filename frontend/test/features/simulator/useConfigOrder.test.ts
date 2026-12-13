@@ -4,6 +4,10 @@ import {afterEach, describe, expect, it, vi} from "vitest"
 
 import * as configOrderApi from "@/api/configOrder"
 import {useConfigOrder} from "@/features/simulator/useConfigOrder"
+import {QueryClientProvider} from "@tanstack/react-query"
+import {createElement, type ReactNode} from "react"
+
+import {createAppQueryClient} from "@/lib/queryClient"
 import {createQueryWrapper} from "../../helpers/queryWrapper"
 
 // 各テストに独立したQueryClientProviderを付けてフックを描画
@@ -237,5 +241,38 @@ describe("useConfigOrder", () => {
             resolveUser1Save(["config:1", "config:2"])
             await user1Promise
         })
+    })
+
+    // 画面遷移後の再マウントでは有効期限内のキャッシュを使い、表示順を再取得しない
+    it("有効期限内の再マウントでは表示順を再取得しない", async () => {
+        const fetchSpy = vi
+            .spyOn(configOrderApi, "fetchConfigOrder")
+            .mockResolvedValue(["config:2", "config:1"])
+        // 本番相当のgcTimeを持つ共有QueryClient
+        const sharedClient = createAppQueryClient()
+        // 2回のマウントで共有するラッパー
+        const wrapper = ({children}: {children: ReactNode}) =>
+            createElement(QueryClientProvider, {client: sharedClient}, children)
+
+        const firstMount = rtlRenderHook(
+            () => useConfigOrder({enabled: true, userId: "user-1", reloadKey: 0}),
+            {wrapper},
+        )
+
+        await waitFor(() => {
+            expect(firstMount.result.current.hasLoaded).toBe(true)
+        })
+        firstMount.unmount()
+
+        // 画面遷移で戻った再マウントを再現
+        const secondMount = rtlRenderHook(
+            () => useConfigOrder({enabled: true, userId: "user-1", reloadKey: 0}),
+            {wrapper},
+        )
+
+        await waitFor(() => {
+            expect(secondMount.result.current.order).toEqual(["config:2", "config:1"])
+        })
+        expect(fetchSpy).toHaveBeenCalledTimes(1)
     })
 })

@@ -1,4 +1,4 @@
-import {useQuery} from "@tanstack/react-query"
+import {useQuery, useQueryClient} from "@tanstack/react-query"
 import {useMemo, useState} from "react"
 
 import {fetchCategories} from "@/api/categories"
@@ -14,6 +14,10 @@ import {Simulator} from "@/components/simulator/Simulator"
 import {Button} from "@/components/ui/button"
 import {GoogleIcon} from "@/features/auth/GoogleIcon"
 import {useAuth} from "@/features/auth/useAuth"
+import {
+    SAVED_BUILDS_STALE_TIME_MS,
+    getSavedBuildsQueryKey,
+} from "@/features/saved-builds/useSavedBuilds"
 import {useAsyncScopeGuard} from "@/hooks/useAsyncScopeGuard"
 import {useConsumeUrlSearchParam} from "@/hooks/useConsumeUrlSearchParam"
 import {
@@ -46,8 +50,13 @@ export function SimulatorPage() {
     const authErrorParam = useConsumeUrlSearchParam("authError", "google-cancelled")
     const isGoogleLoginCancelled = authErrorParam === "google-cancelled" // Google同意キャンセル通知の表示フラグ
 
+    const queryClient = useQueryClient() // 移行・削除時に旧reloadKeyキャッシュを破棄するクライアント
+
     // ローカル構成の引き継ぎ
     const [localCollection] = useState(loadLocalConfigCollection) // 起動時にブラウザ保存の構成を1回だけ読み込む
+    const [localOrigin] = useState(loadLocalOrigin) // 起動時にブラウザ保存の由来を1回だけ読み込む（構成との食い違いを防ぐ）
+    const [initialServerConfigs, setInitialServerConfigs] =
+        useState<SavedBuild[] | null>(null) // 初回の移行判定に使うサーバー構成のスナップショット
     const [serverConfigsOverride, setServerConfigsOverride] =
         useState<SavedBuild[] | null>(null) // 移行失敗・削除後に最新化したアカウント構成
     const [userSelectedConfigIds, setUserSelectedConfigIds] =
@@ -63,14 +72,18 @@ export function SimulatorPage() {
         ? user?.id ?? null
         : null
     const [prevAuthUserId, setPrevAuthUserId] = useState(authUserId) // 直前の認証ユーザーID
-    const [migrationCheckEpoch, setMigrationCheckEpoch] = useState(0) // 再ログイン時に旧キャッシュを分離する世代番号
+    const isAuthUserTransition = prevAuthUserId !== authUserId // 認証ユーザー切替中の過渡レンダーか
     const captureAsyncScope = useAsyncScopeGuard(authUserId) // 破棄・認証切替後に古い移行・削除応答を弾くガード
 
     // ログアウト・アカウント切替時に移行状態を初期化し、次回ログインで再判定できるようにする
-    if (prevAuthUserId !== authUserId) {
+    if (isAuthUserTransition) {
+        // ログイン済み状態からの切替・ログアウト時は一覧再取得キーも進め旧キャッシュと分離
+        if (prevAuthUserId !== null) {
+            setSavedBuildsReloadKey((current) => current + 1)
+        }
         setPrevAuthUserId(authUserId)
-        setMigrationCheckEpoch((current) => current + 1)
         setDismissedMigrationUserId(null)
+        setInitialServerConfigs(null)
         setServerConfigsOverride(null)
         setUserSelectedConfigIds(null)
         setIsMigrating(false)
@@ -98,17 +111,33 @@ export function SimulatorPage() {
         authUserId !== null &&
         dismissedMigrationUserId !== authUserId &&
         localCollection.configs.length > 0 &&
-        canMigrateForAccount(loadLocalOrigin(), authUserId)
+        canMigrateForAccount(localOrigin, authUserId)
 
-    // 移行判定用のアカウント保存構成をTanStack Queryで取得
+    // ユーザー切替が確定し、初回の移行判定スナップショットが未確定の間だけ保存構成一覧を購読
+    const shouldFetchMigrationBuilds =
+        !isAuthUserTransition &&
+        shouldCheckMigration &&
+        initialServerConfigs === null &&
+        serverConfigsOverride === null
+
+    // 移行判定とシミュレーター本体の構成一覧で同じクエリキーを共有し、GET /api/buildsの二重発行を防ぐ
     const migrationBuildsQuery = useQuery({
-        queryKey: ["migration-saved-builds", authUserId, migrationCheckEpoch],
+        queryKey: getSavedBuildsQueryKey(authUserId, savedBuildsReloadKey),
         queryFn: ({signal}) => fetchSavedBuilds(signal),
-        enabled: shouldCheckMigration,
+        enabled: shouldFetchMigrationBuilds,
+        staleTime: SAVED_BUILDS_STALE_TIME_MS,
     })
 
-    // 移行判定に使うアカウント構成一覧（操作後の再取得結果を優先）
-    const resolvedServerConfigs = serverConfigsOverride ?? migrationBuildsQuery.data ?? null
+    // 初回取得完了時点でスナップショットを固定し、以降の通常編集で移行ダイアログが再発火しないようにする
+    if (shouldFetchMigrationBuilds && migrationBuildsQuery.data) {
+        setInitialServerConfigs(migrationBuildsQuery.data)
+    }
+
+    // 移行判定に使うアカウント構成一覧（操作後の再取得結果、次いで初回スナップショットを使用）
+    const resolvedServerConfigs =
+        serverConfigsOverride ??
+        initialServerConfigs ??
+        (shouldFetchMigrationBuilds ? migrationBuildsQuery.data ?? null : null)
     // 移行ダイアログへ渡すアカウント構成一覧
     const serverConfigs = resolvedServerConfigs ?? EMPTY_SERVER_CONFIGS
 
@@ -245,8 +274,10 @@ export function SimulatorPage() {
             saveLocalOrigin(authUserId)
         }
 
-        // 構成を作成したか初期構成を削除済みなら、一覧を再取得して削除済みIDを残さない
+        // 構成を作成したか初期構成を削除済みなら、旧reloadKeyキャッシュを破棄して一覧を再取得
         if (created > 0 || Boolean(migrationPlan.replaceInitialConfig)) {
+            queryClient.removeQueries({queryKey: ["saved-builds", authUserId]})
+            queryClient.removeQueries({queryKey: ["config-order", authUserId]})
             setSavedBuildsReloadKey((current) => current + 1)
         }
 
@@ -352,7 +383,9 @@ export function SimulatorPage() {
             return
         }
 
-        // サイドバーの一覧も、削除を反映して取り直す
+        // 旧reloadKeyキャッシュを破棄し、サイドバーの一覧も削除を反映して取り直す
+        queryClient.removeQueries({queryKey: ["saved-builds", authUserId]})
+        queryClient.removeQueries({queryKey: ["config-order", authUserId]})
         setSavedBuildsReloadKey((current) => current + 1)
         setIsDeletingServerConfig(false)
 

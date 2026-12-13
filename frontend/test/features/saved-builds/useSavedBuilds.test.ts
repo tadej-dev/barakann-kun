@@ -4,6 +4,10 @@ import {afterEach, describe, expect, it, vi} from "vitest"
 
 import * as savedBuildsApi from "@/api/savedBuilds"
 import {useSavedBuilds} from "@/features/saved-builds/useSavedBuilds"
+import {QueryClientProvider} from "@tanstack/react-query"
+import {createElement, type ReactNode} from "react"
+
+import {createAppQueryClient} from "@/lib/queryClient"
 import {createQueryWrapper} from "../../helpers/queryWrapper"
 
 // 各テストに独立したQueryClientProviderを付けてフックを描画
@@ -193,5 +197,39 @@ describe("useSavedBuilds", () => {
 
         // ユーザー2の一覧にはユーザー1の作成結果が混入しない
         expect(result.current.builds).toEqual([user2Build])
+    })
+
+    // 画面遷移後の再マウントでは有効期限内のキャッシュを使い、APIを再取得しない
+    it("有効期限内の再マウントでは保存構成一覧を再取得しない", async () => {
+        const build = createBuild("11111111-1111-4111-8111-111111111111", "通勤用")
+        const fetchSpy = vi
+            .spyOn(savedBuildsApi, "fetchSavedBuilds")
+            .mockResolvedValue([build])
+        // 本番相当のgcTimeを持つ共有QueryClient
+        const sharedClient = createAppQueryClient()
+        // 2回のマウントで共有するラッパー
+        const wrapper = ({children}: {children: ReactNode}) =>
+            createElement(QueryClientProvider, {client: sharedClient}, children)
+
+        const firstMount = rtlRenderHook(
+            () => useSavedBuilds({enabled: true, userId: "user-1"}),
+            {wrapper},
+        )
+
+        await waitFor(() => {
+            expect(firstMount.result.current.builds).toEqual([build])
+        })
+        firstMount.unmount()
+
+        // 画面遷移で戻った再マウントを再現
+        const secondMount = rtlRenderHook(
+            () => useSavedBuilds({enabled: true, userId: "user-1"}),
+            {wrapper},
+        )
+
+        await waitFor(() => {
+            expect(secondMount.result.current.builds).toEqual([build])
+        })
+        expect(fetchSpy).toHaveBeenCalledTimes(1)
     })
 })

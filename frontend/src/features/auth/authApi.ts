@@ -23,12 +23,31 @@ type CsrfResponse = {
     csrfToken?: unknown
 }
 
-// エラー応答の本文（messageだけを読む）
+// エラー応答の本文（codeとmessageを読む）
 type ApiErrorPayload = {
     error?: {
-        message?: unknown
+        code?: unknown // サーバーが返したエラーコード
+        message?: unknown // 画面表示用のエラーメッセージ
     }
 }
+
+// 取得したCSRFトークンと取得元
+type CsrfTokenResult = {
+    token: string // 送信用の文字列
+    fromCache: boolean // キャッシュ由来か
+}
+
+// CSRFトークン付き変更API実行時のオプション
+type ExecuteWithCsrfTokenOptions = {
+    signal?: AbortSignal // 処理中断用シグナル
+}
+
+// CSRF再試行の対象となるエラーコード
+const INVALID_CSRF_TOKEN_ERROR_CODE = "INVALID_CSRF_TOKEN"
+
+let cachedCsrfToken: string | null = null // メモリに保持中のCSRFトークン（未取得はnull）
+let inFlightCsrfTokenPromise: Promise<string> | null = null // 同時取得を1回へまとめる実行中のCSRF取得
+let csrfCacheGeneration = 0 // 破棄後に古い取得結果が書き戻されないための世代番号
 
 // ログイン開始APIが返す遷移先URL
 type AuthRedirectPayload = {
@@ -148,9 +167,33 @@ export async function fetchAuthSession(
     return parseAuthSession(payload)
 }
 
-// Auth.jsの変更系APIで共通利用するCSRFトークンを取得
-export async function fetchCsrfToken(): Promise<string> {
-    // 変更系リクエストの前に、Auth.jsが発行したCSRFトークンを取得する。
+// メモリに保持中のCSRFトークンキャッシュを破棄
+export function clearCsrfTokenCache(): void {
+    cachedCsrfToken = null
+    inFlightCsrfTokenPromise = null
+    csrfCacheGeneration += 1
+}
+
+// 失敗に使用したトークンがまだキャッシュされている場合だけ破棄
+function invalidateCachedCsrfToken(token: string): void {
+    // 並行する別リクエストが新しいトークンへ更新済みならキャッシュを消さない
+    if (cachedCsrfToken === token) {
+        clearCsrfTokenCache()
+    }
+}
+
+// 中断済みシグナルに対応するAbortErrorを生成
+function createAbortError(signal: AbortSignal): unknown {
+    // シグナルに理由が設定されていれば優先して返す
+    if (signal.reason !== undefined) {
+        return signal.reason
+    }
+
+    return new DOMException("The operation was aborted.", "AbortError")
+}
+
+// サーバーから新しいCSRFトークンを取得
+async function requestFreshCsrfToken(): Promise<string> {
     // CSRFトークン取得APIの応答
     const response = await fetch("/api/auth/csrf", {
         credentials: "same-origin",
@@ -166,110 +209,245 @@ export async function fetchCsrfToken(): Promise<string> {
 
     // トークンが空・文字列以外なら変更操作を開始しない
     if (typeof payload.csrfToken !== "string" || payload.csrfToken.length === 0) {
-        // トークンがない場合は変更系APIを呼ばず、認証準備エラーとして止める。
         throw createAuthApiError("変更操作の準備に失敗しました")
     }
 
     return payload.csrfToken
 }
 
-// Auth.jsのプロバイダー指定ログインはCSRF付きPOSTで開始する
-export async function startGoogleLogin(callbackUrl: string): Promise<string> {
-    // リダイレクト先を相対URLとして渡し、ログイン後に現在の画面へ戻す。
-    const csrfToken = await fetchCsrfToken()
-    // Googleログイン開始APIの応答
-    const response = await fetch("/api/auth/signin/google", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/x-www-form-urlencoded",
-            "X-Auth-Return-Redirect": "1",
-        },
-        body: new URLSearchParams({
-            csrfToken,
-            callbackUrl,
-        }).toString(),
-    })
-    // Googleログイン開始APIのJSON本文
-    const payload = await readJson(
-        response,
-        "Googleログインの開始に失敗しました",
-    ) as AuthRedirectPayload
-
-    // 遷移先URLが空・文字列以外ならログイン開始失敗
-    if (typeof payload.url !== "string" || payload.url.length === 0) {
-        // リダイレクト先がない場合はwindow.locationを変更せず、ログイン開始失敗にする。
-        throw createAuthApiError("Googleログインの開始に失敗しました")
+// CSRFトークンとキャッシュ由来かどうかの情報を取得
+async function resolveCsrfToken(): Promise<CsrfTokenResult> {
+    // キャッシュ済みトークンがあればAPIを呼ばず再利用
+    if (cachedCsrfToken !== null) {
+        return {token: cachedCsrfToken, fromCache: true}
     }
 
-    return payload.url
+    // 別の変更操作がCSRFトークンを取得中なら同じPromiseを共有
+    if (inFlightCsrfTokenPromise !== null) {
+        const token = await inFlightCsrfTokenPromise
+
+        return {token, fromCache: false}
+    }
+
+    // 取得開始時点の世代番号（途中で破棄された場合の書き戻し防止用）
+    const generation = csrfCacheGeneration
+    // 実行中のCSRF取得Promise
+    const requestPromise = requestFreshCsrfToken()
+    inFlightCsrfTokenPromise = requestPromise
+
+    try {
+        const token = await requestPromise
+
+        // 取得中にキャッシュが破棄されていなければメモリへ保持
+        if (generation === csrfCacheGeneration) {
+            cachedCsrfToken = token
+        }
+
+        return {token, fromCache: false}
+    } finally {
+        // 自身が登録したPromiseだけを実行中スロットから外す
+        if (inFlightCsrfTokenPromise === requestPromise) {
+            inFlightCsrfTokenPromise = null
+        }
+    }
+}
+
+// 403応答がCSRFトークン不一致エラーかを本文消費せずに判定
+async function isInvalidCsrfResponse(response: Response): Promise<boolean> {
+    // 403以外のステータスはCSRF不一致ではない
+    if (response.status !== 403) {
+        return false
+    }
+
+    try {
+        // 呼び出し元のエラー読み取りを壊さないよう複製したレスポンスを読む
+        const payload = await response.clone().json() as ApiErrorPayload
+
+        return payload.error?.code === INVALID_CSRF_TOKEN_ERROR_CODE
+    } catch {
+        // JSONでない403はCSRFエラーとして再試行しない
+        return false
+    }
+}
+
+// Auth.jsの変更系APIで共通利用するCSRFトークンを取得
+export async function fetchCsrfToken(): Promise<string> {
+    const {token} = await resolveCsrfToken()
+
+    return token
+}
+
+// キャッシュ済みCSRFトークンで変更APIを実行し、CSRF不一致の403時だけ1回再試行
+export async function executeWithCsrfToken(
+    execute: (csrfToken: string) => Promise<Response>,
+    options: ExecuteWithCsrfTokenOptions = {},
+): Promise<Response> {
+    // 開始時点で既に中断されていればCSRF取得も行わず中断エラーを投げる
+    if (options.signal?.aborted) {
+        throw createAbortError(options.signal)
+    }
+
+    // 初回実行に使うCSRFトークンとキャッシュ由来フラグ
+    const {token, fromCache} = await resolveCsrfToken()
+
+    // CSRF取得待機中に中断されていれば本体リクエストを開始しない
+    if (options.signal?.aborted) {
+        throw createAbortError(options.signal)
+    }
+
+    // 初回のAPI応答
+    const response = await execute(token)
+
+    // CSRF不一致の403でなければ初回応答を呼び出し元へ返す
+    if (!(await isInvalidCsrfResponse(response))) {
+        return response
+    }
+
+    // 失敗に使ったトークンがまだキャッシュに残っている場合だけ破棄
+    invalidateCachedCsrfToken(token)
+
+    // 403判定待機中に中断されていればCSRFエラーではなく中断エラーを投げる
+    if (options.signal?.aborted) {
+        throw createAbortError(options.signal)
+    }
+
+    // キャッシュ経由でなければ再取得しても改善しないため初回応答を返す
+    if (!fromCache) {
+        return response
+    }
+
+    // 並行する再試行とPromiseを共有しつつ新しいCSRFトークンを取得
+    const freshToken = await fetchCsrfToken()
+
+    // 再取得待機中に中断されていれば再試行を開始しない
+    if (options.signal?.aborted) {
+        throw createAbortError(options.signal)
+    }
+
+    // 新しいトークンで1回だけ再実行した応答
+    const retryResponse = await execute(freshToken)
+
+    // 再試行後もCSRF不一致なら失敗トークンをキャッシュに残さない
+    if (await isInvalidCsrfResponse(retryResponse)) {
+        invalidateCachedCsrfToken(freshToken)
+    }
+
+    return retryResponse
+}
+
+// Auth.jsのプロバイダー指定ログインはCSRF付きPOSTで開始
+export async function startGoogleLogin(callbackUrl: string): Promise<string> {
+    // 認証状態が変わる操作のため既存キャッシュを破棄し、キャッシュへ書かずに取得
+    clearCsrfTokenCache()
+
+    try {
+        const csrfToken = await requestFreshCsrfToken()
+        // Googleログイン開始APIの応答
+        const response = await fetch("/api/auth/signin/google", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "X-Auth-Return-Redirect": "1",
+            },
+            body: new URLSearchParams({
+                csrfToken,
+                callbackUrl,
+            }).toString(),
+        })
+        // Googleログイン開始APIのJSON本文
+        const payload = await readJson(
+            response,
+            "Googleログインの開始に失敗しました",
+        ) as AuthRedirectPayload
+
+        // 遷移先URLが空・文字列以外ならログイン開始失敗
+        if (typeof payload.url !== "string" || payload.url.length === 0) {
+            throw createAuthApiError("Googleログインの開始に失敗しました")
+        }
+
+        return payload.url
+    } finally {
+        // 通信例外・失敗時も認証遷移前後のキャッシュを確実に破棄
+        clearCsrfTokenCache()
+    }
 }
 
 // CSRF検証付きログアウト
 export async function logout(): Promise<void> {
-    // Auth.jsのセッションCookie削除をサーバー側で行い、クライアントは完了後に再取得する。
-    // ログアウトに付与するCSRFトークン
-    const csrfToken = await fetchCsrfToken()
-    // ログアウトAPIの応答
-    const response = await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/x-www-form-urlencoded",
-        },
-        // セッション削除後の遷移先をセッションAPIにして、画面遷移を発生させない
-        body: new URLSearchParams({
-            csrfToken,
-            callbackUrl: "/api/auth/session",
-        }).toString(),
-    })
+    // Auth.jsのセッション終了はキャッシュへ書かずに最新トークンを取得し、完了後も破棄
+    clearCsrfTokenCache()
 
-    // 成功応答以外はログアウト未完了としてエラーにする
-    if (!response.ok) {
-        // 204以外の応答はログアウト未完了としてAuthProviderへ返す。
-        throw createAuthApiError("ログアウトに失敗しました")
+    try {
+        const csrfToken = await requestFreshCsrfToken()
+        // ログアウトAPIの応答
+        const response = await fetch("/api/auth/logout", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            // セッション削除後の遷移先をセッションAPIにして、画面遷移を発生させない
+            body: new URLSearchParams({
+                csrfToken,
+                callbackUrl: "/api/auth/session",
+            }).toString(),
+        })
+
+        // 成功応答以外はログアウト未完了としてエラーにする
+        if (!response.ok) {
+            throw createAuthApiError("ログアウトに失敗しました")
+        }
+    } finally {
+        // 通信例外・失敗時もセッション終了前後のキャッシュを確実に破棄
+        clearCsrfTokenCache()
     }
 }
 
-// CSRF検証付きで、現在のユーザーと関連データを削除
+// CSRF検証付きで現在のユーザーと関連データを削除
 export async function deleteAccount(): Promise<void> {
-    // アカウントと関連するD1データの削除を1リクエストにまとめる。
-    // アカウント削除に付与するCSRFトークン
-    const csrfToken = await fetchCsrfToken()
-    // アカウント削除APIの応答
-    const response = await fetch("/api/account", {
-        method: "DELETE",
-        credentials: "same-origin",
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({csrfToken}),
-    })
+    // アカウント削除は破壊的操作のためキャッシュへ書かずに最新トークンを取得し、完了後も破棄
+    clearCsrfTokenCache()
 
-    // 失敗応答は共通のエラー読み取りで例外へ変換
-    if (!response.ok) {
-        // エラー本文を共通パーサーで読み、設定・CSRF・サーバーエラーを同じ形式で伝える。
-        await readJson(response, "アカウントの削除に失敗しました")
+    try {
+        const csrfToken = await requestFreshCsrfToken()
+        // アカウント削除APIの応答
+        const response = await fetch("/api/account", {
+            method: "DELETE",
+            credentials: "same-origin",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({csrfToken}),
+        })
+
+        // 失敗応答は共通のエラー読み取りで例外へ変換
+        if (!response.ok) {
+            await readJson(response, "アカウントの削除に失敗しました")
+        }
+    } finally {
+        // 通信例外・失敗時もアカウント削除前後のキャッシュを確実に破棄
+        clearCsrfTokenCache()
     }
 }
 
-// CSRF検証付きで、ログイン中のユーザーの表示名を変更し、保存された表示名を返す
+// CSRF検証付きでログイン中のユーザーの表示名を変更し、保存された表示名を返す
 export async function updateDisplayName(displayName: string): Promise<string> {
-    // 表示名変更に付与するCSRFトークン
-    const csrfToken = await fetchCsrfToken()
-    // 表示名変更APIの応答
-    const response = await fetch("/api/account", {
-        method: "PATCH",
-        credentials: "same-origin",
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({csrfToken, displayName}),
-    })
+    // 表示名変更APIの応答（CSRF不一致403時のみトークン再取得して1回再試行）
+    const response = await executeWithCsrfToken((csrfToken) =>
+        fetch("/api/account", {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({csrfToken, displayName}),
+        }),
+    )
     // 表示名変更APIのJSON本文
     const payload = await readJson(
         response,

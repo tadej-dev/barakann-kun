@@ -135,6 +135,8 @@ export function BuildComparisonDialog({
         queryKey: ["comparison-parts", partIds],
         queryFn: ({signal}) => fetchPartsByIds(partIds, signal),
         enabled: open && selectedBuilds.length > 0 && partIds.length > 0,
+        // マスターパーツはセッション中変わらないためダイアログ開閉ごとの再取得を防ぐ
+        staleTime: Infinity,
     })
     // 取得済みパーツをIDから引く表
     const partsById = useMemo(

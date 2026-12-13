@@ -362,4 +362,32 @@ describe("BuildComparisonDialog", () => {
         })
         expect(screen.queryByText("確認済み")).toBeNull()
     })
+
+    // 同じ構成を閉じて開き直したときはキャッシュを再利用し、パーツを再取得しない
+    it("比較ダイアログを再表示しても同一パーツを再取得しない", async () => {
+        mockedFetchPartsByIds.mockResolvedValue([createPart(1, "Madone")])
+        // 比較対象の2件の構成
+        const builds = [
+            {key: "a", name: "通勤用", parts: [{slotKey: "frame", partId: 1, price: 500000, weight: 1133}]},
+            {key: "b", name: "レース用", parts: [{slotKey: "frame", partId: 1, price: 500000, weight: 1133}]},
+        ]
+
+        render(<BuildComparisonDialog builds={builds} categories={categories} />)
+
+        fireEvent.click(screen.getByRole("button", {name: "比較"}))
+        await screen.findByText("構成を比較")
+        await waitFor(() => {
+            expect(mockedFetchPartsByIds).toHaveBeenCalledTimes(1)
+        })
+
+        // ダイアログを閉じて再度開く
+        fireEvent.click(screen.getByRole("button", {name: "ダイアログを閉じる"}))
+        await waitFor(() => {
+            expect(screen.queryByText("構成を比較")).toBeNull()
+        })
+
+        fireEvent.click(screen.getByRole("button", {name: "比較"}))
+        await screen.findByText("構成を比較")
+        expect(mockedFetchPartsByIds).toHaveBeenCalledTimes(1)
+    })
 })

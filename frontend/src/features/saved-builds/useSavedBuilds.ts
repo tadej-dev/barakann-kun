@@ -42,6 +42,17 @@ type UseSavedBuildsOptions = {
     reloadKey?: number // 一覧再取得を促す更新キー
 }
 
+// 保存構成一覧キャッシュの有効時間（5分）
+export const SAVED_BUILDS_STALE_TIME_MS = 5 * 60 * 1000
+
+// 保存構成一覧と移行判定で共有するクエリキーを生成
+export function getSavedBuildsQueryKey(
+    userId: string | null,
+    reloadKey: number,
+) {
+    return ["saved-builds", userId, reloadKey] as const
+}
+
 // 保存構成一覧と変更系APIの状態をシミュレーターUIから分離
 export function useSavedBuilds({
     enabled,
@@ -52,7 +63,7 @@ export function useSavedBuilds({
     const isQueryEnabled = enabled && Boolean(userId) // 一覧取得を有効にする条件
     // ユーザーIDと再取得キーでキャッシュ・エラーを分離するクエリキー
     const queryKey = useMemo(
-        () => ["saved-builds", userId, reloadKey] as const,
+        () => getSavedBuildsQueryKey(userId, reloadKey),
         [userId, reloadKey],
     )
     const [operationState, setOperationState] = useState<OperationState | null>(null) // 実行中の変更操作
@@ -64,6 +75,7 @@ export function useSavedBuilds({
         queryKey,
         queryFn: ({signal}) => fetchSavedBuilds(signal),
         enabled: isQueryEnabled,
+        staleTime: SAVED_BUILDS_STALE_TIME_MS,
     })
 
     // 再取得関数の参照を取り出してreloadの依存を安定化
