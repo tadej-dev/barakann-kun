@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "barakann-kun-api",
+  "name": "barakann-kun",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-29",
   "assets": {
@@ -15,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "barakann-kun",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "c0c63f03-d4d7-4665-a817-7a9cf97caf7a",
       "migrations_dir": "migrations"
     }
   ]
