@@ -28,6 +28,7 @@ export type CompatibilityDetail = {
 type PairCompatibilityResult = {
     status: CompatibilityStatus // パーツ同士の判定
     reasons: string[] // 判定結果の理由（画面・APIに表示する文章）
+    incompatibleReasons?: string[] // 非互換の判定だけの理由
     details?: CompatibilityDetail[] // 比較結果の内訳
 }
 
@@ -1200,10 +1201,17 @@ function combinePairResults(
             : hasAdvisory
                 ? "advisory"
                 : "compatible"
+    // 非互換のサブ判定が持つ理由だけを集める
+    const incompatibleReasons = results.flatMap((result) =>
+        result.status === "incompatible"
+            ? result.incompatibleReasons ?? result.reasons
+            : [],
+    )
 
     return {
         status,
         reasons: results.flatMap((result) => result.reasons),
+        incompatibleReasons,
         details: results.flatMap((result) => result.details ?? []),
     }
 }
@@ -1801,8 +1809,12 @@ function compareFrameRotorLimit(
     const reasons = reasonEntries
         .filter((entry) => status === "compatible" || entry.status !== "compatible")
         .map((entry) => entry.text)
+    // 非互換の判定だけの理由
+    const incompatibleReasons = reasonEntries
+        .filter((entry) => entry.status === "incompatible")
+        .map((entry) => entry.text)
 
-    return {status, reasons, details}
+    return {status, reasons, incompatibleReasons, details}
 }
 
 // 範囲ルール1件分の判定。対応範囲と実値のどちらも未登録ならnullを返す
@@ -2374,6 +2386,7 @@ export type CompatibilityIssue = {
     slotKeys: string[] // 問題が起きているスロットキー
     partIds: number[] // 問題が起きているパーツID
     reasons: string[] // 問題の理由（画面・APIに表示する文章）
+    incompatibleReasons: string[] // 非互換の判定だけの理由（非互換でなければ空）
     status: "incompatible" | "unknown" // 問題の種類（非互換 | 未確認）
 }
 
@@ -2475,6 +2488,7 @@ export function findCompatibilityIssues(
             slotKeys: [slotKey],
             partIds: [part.id],
             reasons: [positionMismatchReason],
+            incompatibleReasons: [positionMismatchReason],
             status: "incompatible",
         })
     }
@@ -2507,6 +2521,11 @@ export function findCompatibilityIssues(
             )
             const slotKeys = pair.map((item) => item.slotKey)
             const reasons = Array.from(new Set(result.reasons)).sort()
+            // 非互換の判定だけの理由（未確認なら空）
+            const incompatibleReasons = Array.from(new Set(
+                result.incompatibleReasons ??
+                    (result.status === "incompatible" ? result.reasons : []),
+            )).sort()
             const key = `${slotKeys.join("|")}::${reasons.join("|")}`
             const existing = issues.get(key)
 
@@ -2525,6 +2544,7 @@ export function findCompatibilityIssues(
                     slotKeys,
                     partIds: pair.map((item) => item.part.id),
                     reasons,
+                    incompatibleReasons,
                     status,
                 })
             }

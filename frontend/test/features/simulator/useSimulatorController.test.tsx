@@ -111,8 +111,10 @@ describe("useSimulatorController のlocalStorage復元", () => {
             ])
         })
 
-        // 非互換の理由を警告として残し、再読み込みエラーとは分ける
-        expect(result.current.restoreWarning).toContain("ホイール径")
+        // 非互換の理由を定型文の警告として残し、再読み込みエラーとは分ける
+        expect(result.current.restoreWarning).toBe(
+            "保存済みの構成に規格が一致しないパーツがあります。比較画面で確認してください（ホイール径が一致しないため、フレームを維持したまま選択できません）",
+        )
         expect(result.current.restoreError).toBe("")
 
         // パーツを消さず、構成診断では非互換として見える
@@ -150,8 +152,9 @@ describe("useSimulatorController のlocalStorage復元", () => {
         expect(result.current.restoreWarning).toBe("")
         expect(result.current.restoreError).toBe("")
     })
-    // 構成を切り替えると、前の構成の警告を残さない
-    it("構成を切り替えると復元警告を消す", async () => {
+
+    // 構成を切り替えると警告を消し、非互換が残る構成へ戻すと再表示
+    it("構成を切り替えると復元警告を消し、戻すと再表示する", async () => {
         storeIncompatibleState()
         // ホイール径が一致しないフレームとホイール
         mockedFetchPartsByIds.mockResolvedValue([
@@ -175,6 +178,237 @@ describe("useSimulatorController のlocalStorage復元", () => {
         })
 
         expect(result.current.restoreWarning).toBe("")
+
+        // 非互換が残る config-1 へ戻すと警告が再び出る
+        act(() => {
+            result.current.changeConfig("config-1")
+        })
+
+        expect(result.current.restoreWarning).toContain("ホイール径")
+    })
+
+    // 非互換のパーツを解除すると、警告が消える
+    it("非互換のパーツを解除すると復元警告を消す", async () => {
+        storeIncompatibleState()
+        // ホイール径が一致しないフレームとホイール
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "frame", {wheel_diameter: "700C"}),
+            createPart(2, "wheel", {wheel_diameter: "650B"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await waitFor(() => {
+            expect(result.current.restoreWarning).toContain("ホイール径")
+        })
+
+        // 非互換の原因になっているホイールを解除
+        act(() => {
+            result.current.onRemovePart("wheel")
+        })
+
+        expect(result.current.restoreWarning).toBe("")
+    })
+
+    // 構成を空にすると、警告が消える
+    it("構成を空にすると復元警告を消す", async () => {
+        storeIncompatibleState()
+        // ホイール径が一致しないフレームとホイール
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "frame", {wheel_diameter: "700C"}),
+            createPart(2, "wheel", {wheel_diameter: "650B"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await waitFor(() => {
+            expect(result.current.restoreWarning).toContain("ホイール径")
+        })
+
+        // 編集対象の構成を空にする
+        await act(async () => {
+            await result.current.clearConfig("config-1")
+        })
+
+        expect(result.current.restoreWarning).toBe("")
+    })
+
+    // 非互換なパーツを選ぶと、警告が出る
+    it("非互換なパーツを選ぶと警告を表示する", async () => {
+        storeIncompatibleState()
+        // ホイール径が一致するフレームとホイール
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "frame", {wheel_diameter: "700C"}),
+            createPart(2, "wheel", {wheel_diameter: "700C"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await waitFor(() => {
+            expect(Object.keys(result.current.selectedParts)).toHaveLength(2)
+        })
+        expect(result.current.restoreWarning).toBe("")
+
+        // ホイール径が合わないホイールへ選び直す
+        act(() => {
+            result.current.onSelectPart(
+                createPart(3, "wheel", {wheel_diameter: "650B"}),
+                ["wheel"],
+            )
+        })
+
+        expect(result.current.restoreWarning).toContain("ホイール径")
+    })
+
+    // 規格が未確認だけの構成では、警告を表示しない
+    it("未確認の構成では復元警告を表示しない", async () => {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            activeConfigId: "config-1",
+            configs: {
+                "config-1": {
+                    "brake_caliper:front": 1,
+                    "brake_pad:front": 2,
+                },
+            },
+        }))
+        // 規格未登録のキャリパーと形状規格ありのパッド
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "brake_caliper"),
+            createPart(2, "brake_pad", {
+                pad_family: "shimano_road_flat_mount",
+            }),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await waitFor(() => {
+            expect(Object.keys(result.current.selectedParts)).toHaveLength(2)
+        })
+
+        // 未確認として診断され、非互換ではない
+        const diagnosis = diagnoseBuild(result.current.selectedParts, [])
+        expect(diagnosis.unknownCount).toBeGreaterThan(0)
+        expect(diagnosis.incompatibleCount).toBe(0)
+        expect(result.current.restoreWarning).toBe("")
+    })
+
+    // 複数の非互換理由を重複なく並べる
+    it("複数の非互換理由を重複なく警告へ並べる", async () => {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            activeConfigId: "config-1",
+            configs: {
+                "config-1": {
+                    frame: 1,
+                    "wheel:front": 2,
+                    "wheel:rear": 3,
+                    seatpost: 4,
+                },
+            },
+        }))
+        // フレームと2つのホイールでホイール径が合わず、シートポスト径も合わない
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "frame", {
+                wheel_diameter: "700C",
+                seatpost_diameter_mm: "31.6",
+            }),
+            createPart(2, "wheel", {wheel_diameter: "650B"}),
+            createPart(3, "wheel", {wheel_diameter: "650B"}),
+            createPart(4, "seatpost", {seatpost_diameter_mm: "27.2"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await waitFor(() => {
+            expect(Object.keys(result.current.selectedParts)).toHaveLength(4)
+        })
+
+        expect(result.current.restoreWarning).toBe(
+            "保存済みの構成に規格が一致しないパーツがあります。比較画面で確認してください（ホイール径が一致しないため、フレームを維持したまま選択できません、シートポスト径が一致しないため、フレームを維持したまま選択できません）",
+        )
+    })
+
+    // 非互換の警告には非互換の理由だけを出す
+    it("非互換の警告に適合した判定の理由を含めない", async () => {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            activeConfigId: "config-1",
+            configs: {
+                "config-1": {
+                    frame: 1,
+                    stem: 2,
+                },
+            },
+        }))
+        // コックピット規格は合うが、コラム径が合わないフレームとステム
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "frame", {
+                cockpit_interface: "standard_1_1_8",
+                steerer_standard: "straight_1_1_8",
+            }),
+            createPart(2, "stem", {
+                cockpit_interface: "standard_1_1_8",
+                steerer_clamp_mm: "31.8",
+            }),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await waitFor(() => {
+            expect(Object.keys(result.current.selectedParts)).toHaveLength(2)
+        })
+
+        expect(result.current.restoreWarning).toContain("コラム径が一致しません")
+        expect(result.current.restoreWarning).not.toContain("適合します")
+    })
+
+    // 上限・最小径の混在でも、非互換の警告に未確認の理由を含めない
+    it("ローター径の非互換警告に未確認の理由を含めない", async () => {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            activeConfigId: "config-1",
+            configs: {
+                "config-1": {
+                    frame: 1,
+                    "disc_rotor:front": 2,
+                },
+            },
+        }))
+        // 最小径が数値でなく未確認だが、最大径を超えるローター
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "frame", {
+                max_rotor_diameter_mm: "160",
+                min_rotor_diameter_mm: "oops",
+            }),
+            createPart(2, "disc_rotor", {rotor_diameter_mm: "180"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await waitFor(() => {
+            expect(Object.keys(result.current.selectedParts)).toHaveLength(2)
+        })
+
+        expect(result.current.restoreWarning).toContain("上限を超えています")
+        expect(result.current.restoreWarning).not.toContain("未確認です")
     })
 
     // 適合する保存構成を開くと、前の警告を残さない
@@ -217,6 +451,36 @@ describe("useSimulatorController のlocalStorage復元", () => {
         })
 
         expect(result.current.restoreWarning).toBe("")
+    })
+
+    // 非互換な保存構成を開くと、警告が出る
+    it("非互換な保存構成を開くと警告を表示する", async () => {
+        // ホイール径が一致しないフレームとホイール
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(3, "frame", {wheel_diameter: "700C"}),
+            createPart(4, "wheel", {wheel_diameter: "650B"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await act(async () => {
+            await result.current.selectConfig({
+                id: "config-2",
+                name: "非互換構成",
+                version: 1,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+                parts: [
+                    {slotKey: "frame", partId: 3, price: 1000, weight: 200},
+                    {slotKey: "wheel", partId: 4, price: 1000, weight: 200},
+                ],
+            })
+        })
+
+        expect(result.current.restoreWarning).toContain("ホイール径")
     })
 
     // 解除関数が指定した1枠だけを構成から消す

@@ -62,7 +62,7 @@ export type SimulatorController = {
     loadedConfigIds: string[] // 保存内容を読み込んで編集中の状態にある構成ID
     partsError: string // 候補パーツ取得のエラーメッセージ
     restoreError: string // localStorage復元のエラーメッセージ
-    restoreWarning: string // 復元した構成に残る非互換の警告
+    restoreWarning: string // 現在の構成に残る非互換の警告
     savedBuildError: string // 保存構成読み込みのエラーメッセージ
     selectedPart: Part | undefined // 選択中の枠に入っているパーツ
     selectedParts: SelectedParts // 編集中の構成の選択済みパーツ
@@ -101,7 +101,6 @@ type ControllerReducerState = {
     isConfigLoading: boolean // 保存構成の読み込み中フラグ
     loadedConfigIds: string[] // 読み込み済みの構成ID一覧
     savedBuildError: string // 保存構成読み込みのエラーメッセージ
-    restoreWarning: string // 復元した構成に残る非互換の警告
 }
 
 // コントローラー内部状態に対する操作
@@ -121,16 +120,11 @@ type ControllerAction =
     expectedEpoch: number // 開始時点の選択世代番号
     configId: ConfigId // 復元対象の構成ID
     parts: SelectedParts // 復元した選択済みパーツ
-    restoreWarning: string // 復元結果の非互換警告
 }
     | {
     type: "failConfigLoad" // 保存構成の読み込み失敗
     expectedEpoch: number // 開始時点の選択世代番号
     errorMessage: string // 画面へ表示するエラー理由
-}
-    | {
-    type: "setRestoreWarning" // localStorage復元結果の非互換警告を更新
-    warning: string // 画面へ表示する警告文
 }
 
 // 世代番号で古い読み込み応答を弾きつつ、シミュレーター本体状態を更新
@@ -151,7 +145,6 @@ function controllerReducer(
                     : state.selectionEpoch,
                 isConfigLoading: false,
                 savedBuildError: "",
-                restoreWarning: "",
             }
 
         case "startConfigLoad":
@@ -186,7 +179,6 @@ function controllerReducer(
                     configId: action.configId,
                 }),
                 isConfigLoading: false,
-                restoreWarning: action.restoreWarning,
                 loadedConfigIds: state.loadedConfigIds.includes(action.configId)
                     ? state.loadedConfigIds
                     : [...state.loadedConfigIds, action.configId],
@@ -203,12 +195,6 @@ function controllerReducer(
                 ...state,
                 isConfigLoading: false,
                 savedBuildError: action.errorMessage,
-            }
-
-        case "setRestoreWarning":
-            return {
-                ...state,
-                restoreWarning: action.warning,
             }
 
         default:
@@ -383,7 +369,6 @@ export function useSimulatorController({
                 isConfigLoading: false,
                 loadedConfigIds: [],
                 savedBuildError: "",
-                restoreWarning: "",
             }
         },
     )
@@ -395,7 +380,6 @@ export function useSimulatorController({
         isConfigLoading,
         loadedConfigIds,
         savedBuildError,
-        restoreWarning,
     } = controllerState
     // 選択中の構成ID・選択枠・構成別の選択状態
     const {activeConfigId, activeSlot, configs} = simulatorState
@@ -454,34 +438,10 @@ export function useSimulatorController({
                 ],
             ),
         ) as ConfigStates
-        // 復元した構成に残る規格不一致の理由
-        const incompatibleReasons: string[] = []
-
-        for (const configId of Object.keys(restoredConfigs)) {
-            // 古い構成もパーツを削除せず保持し、診断で非互換として示す
-            const issues = evaluateSelectedPartsCompatibility(
-                restoredConfigs[configId],
-            )
-
-            for (const issue of issues) {
-                // 規格が一致しない理由だけを画面表示用に集める
-                if (issue.status === "incompatible") {
-                    incompatibleReasons.push(...issue.reasons)
-                }
-            }
-        }
-
         dispatch({
             type: "restore",
             activeConfigId: storedState.activeConfigId,
             configs: restoredConfigs,
-        })
-        // 非互換が残る場合は構成を保持したまま理由を画面へ表示
-        dispatch({
-            type: "setRestoreWarning",
-            warning: incompatibleReasons.length > 0
-                ? `保存済みの構成に規格が一致しないパーツがあります。比較画面で確認してください（${Array.from(new Set(incompatibleReasons)).join("、")}）`
-                : "",
         })
         setHasRestoredStoredParts(true)
     }
@@ -502,6 +462,18 @@ export function useSimulatorController({
 
     // 現在構成の選択済みパーツ
     const selectedParts = configs[activeConfigId] ?? EMPTY_SELECTED_PARTS
+
+    // 現在の構成に残る非互換の警告（選択内容から毎回算出）
+    const restoreWarning = useMemo(() => {
+        // 表示中の構成で一致しない規格の理由
+        const reasons = evaluateSelectedPartsCompatibility(selectedParts)
+            .flatMap((issue) => issue.incompatibleReasons)
+
+        // 非互換がある間だけ警告を表示
+        return reasons.length > 0
+            ? `保存済みの構成に規格が一致しないパーツがあります。比較画面で確認してください（${Array.from(new Set(reasons)).join("、")}）`
+            : ""
+    }, [selectedParts])
 
     // 選択済みパーツが占有しているカテゴリー
     const blockedCategoryKeys = useMemo(() => {
@@ -616,19 +588,12 @@ export function useSimulatorController({
                 config,
                 partCacheRef.current,
             )
-            // 非互換でも構成を開き、警告として知らせる（保存構成を開けなくしない）
-            const incompatibleIssue = evaluateSelectedPartsCompatibility(
-                restoredParts,
-            ).find((candidate) => candidate.status === "incompatible")
 
             dispatch({
                 type: "completeConfigLoad",
                 expectedEpoch: requestEpoch,
                 configId: config.id,
                 parts: restoredParts,
-                restoreWarning: incompatibleIssue
-                    ? `「${config.name}」に規格が一致しないパーツがあります。比較画面で確認してください（${incompatibleIssue.reasons.join("、")}）`
-                    : "",
             })
         } catch (error) {
             // 最後に開始した選択なら読み込みエラーを反映
