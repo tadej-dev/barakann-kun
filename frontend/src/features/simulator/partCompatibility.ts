@@ -724,6 +724,7 @@ export function evaluatePartCompatibility(
 export type SelectedPartsCompatibilityIssue = {
     status: "unknown" | "incompatible" // 問題の種類（未確認・非互換）
     reasons: string[] // 判定理由の文章
+    incompatibleReasons: string[] // 非互換の判定だけの理由
     slotKeys: string[] // 問題のあるスロットキー
 }
 
@@ -739,6 +740,7 @@ export function evaluateSelectedPartsCompatibility(
     ).map((issue) => ({
         status: issue.status,
         reasons: issue.reasons,
+        incompatibleReasons: issue.incompatibleReasons,
         slotKeys: issue.slotKeys,
     }))
 }
