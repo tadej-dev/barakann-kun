@@ -52,10 +52,11 @@ export default defineConfig([
     },
   },
 
-  // E2Eの補助スクリプト用の設定
+  // E2Eの補助スクリプトとNodeスクリプトテスト用の設定
   {
     files: [
       "test/e2e/**/*.mjs", // E2Eの補助スクリプト
+      "test/scripts/**/*.mjs", // Node補助スクリプトの単体テスト
     ],
     extends: [
       js.configs.recommended, // JavaScript推奨ルール

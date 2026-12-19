@@ -46,8 +46,8 @@ export default defineConfig({
   },
 
   server: {
-    // Google OAuthのコールバック先と一致させ、空きポートへの自動変更を防ぐ。
-    port: 5173,
+    // Google OAuthのコールバック先と一致させ、E2EではVITE_PORTで別ポートを指定できるようにする
+    port: Number(process.env.VITE_PORT) || 5173,
     strictPort: true,
     proxy: {
       "/api": {

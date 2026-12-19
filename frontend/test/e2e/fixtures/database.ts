@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-export const E2E_API_URL = process.env.E2E_API_URL ?? "http://localhost:8787" // E2E APIのURL
+export const E2E_API_URL = process.env.E2E_API_URL ?? "http://localhost:8797" // E2E APIのURL
 export const E2E_PERSIST_TO = ".wrangler/e2e" // E2E専用D1の永続化先（api基準）
 const E2E_D1_DIR = path.join("v3", "d1", "miniflare-D1DatabaseObject") // ローカルD1の実体
 const FIXTURES_DIR = path.dirname(fileURLToPath(import.meta.url)) // fixturesディレクトリ
