@@ -11,6 +11,9 @@
     "check:local-auth": "npm --prefix api run check:local-auth",
     "db:migrate:local": "npm --prefix api run db:migrate:local",
     "db:migrate:remote": "npm --prefix api run db:migrate:remote",
+    "e2e": "npm --prefix frontend run e2e",
+    "e2e:prod": "npm --prefix frontend run e2e:prod",
+    "verify": "npm --prefix api run check:production && npm run lint && npm test && npm run build && npm --prefix frontend run e2e:typecheck",
     "deploy": "npm --prefix api run deploy"
   },
   "devDependencies": {

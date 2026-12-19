@@ -1,28 +1,19 @@
 import { defineConfig, devices } from "@playwright/test"
 
-// E2EのフロントエンドURL（Vite開発サーバー）
-const BASE_URL = "http://localhost:5173"
-// E2EのAPI URL（wrangler dev）
-const API_URL = "http://localhost:8787"
-// APIの起動確認に使うヘルスチェックURL
-const API_HEALTH_URL = `${API_URL}/api/health`
-// E2E専用D1の永続化先（apiディレクトリ基準）
-const E2E_PERSIST_TO = ".wrangler/e2e"
-// E2E専用のAPI環境変数ファイル（api基準・本物の秘密値なし）
-const E2E_ENV_FILE = "../frontend/test/e2e/wrangler.env"
-// E2E DBの初期化とマイグレーションに掛ける時間の上限
-const API_START_TIMEOUT_MS = 180_000
-// Vite開発サーバーの起動を待つ時間の上限
-const FRONTEND_START_TIMEOUT_MS = 120_000
+const BASE_URL = "http://localhost:5174" // E2EフロントエンドURL（開発用5173と分離）
+const API_URL = "http://localhost:8797" // E2E API URL（開発用8787と分離）
+const API_HEALTH_URL = `${API_URL}/api/health` // APIの起動確認用ヘルスチェックURL
+const E2E_PERSIST_TO = ".wrangler/e2e" // E2E専用D1の永続化先（apiディレクトリ基準）
+const E2E_ENV_FILE = "../frontend/test/e2e/wrangler.env" // E2E専用API環境変数ファイル
+const API_START_TIMEOUT_MS = 180_000 // E2E DB初期化とマイグレーションの時間上限
+const FRONTEND_START_TIMEOUT_MS = 120_000 // Vite開発サーバー起動待機の上限
 
-// API起動前にE2E専用DBを作り直し、E2E専用の環境変数でwrangler devを起動
+// API起動前にE2E専用DBを準備（キャッシュ複製またはマイグレーション）しwrangler devを起動
 const API_START_COMMAND = [
-    // 前回のE2E DBを削除し、wrangler devに必要な空のdistを用意
+    // 前回のE2E DBを初期化し、キャッシュ一致時は複製・不一致時はマイグレーションを実行
     "node ../frontend/test/e2e/scripts/prepare-db.mjs",
-    // 非対話でE2E専用DBへマイグレーションを適用（開発DBには触れない）
-    `CI=1 npm run db:migrate:local -- --persist-to ${E2E_PERSIST_TO}`,
     // モックGoogleとE2E専用の認証設定を渡してAPIを起動
-    `npx wrangler dev --local --port 8787 --persist-to ${E2E_PERSIST_TO} --env-file ${E2E_ENV_FILE}`,
+    `npx wrangler dev --local --port 8797 --persist-to ${E2E_PERSIST_TO} --env-file ${E2E_ENV_FILE}`,
 ].join(" && ")
 
 // PlaywrightのE2E設定
@@ -63,7 +54,7 @@ export default defineConfig({
             use: { ...devices["Pixel 7"] },
         },
     ],
-    // API起動前のDBマイグレーションと、/apiを8787へ転送するVite設定
+    // API起動前のDB準備と、/apiを8797へ転送するVite設定（開発用5173・8787と非競合）
     webServer: [
         {
             name: "api",
@@ -82,7 +73,11 @@ export default defineConfig({
             url: BASE_URL,
             // 既存Viteの再利用で別APIへ接続しないよう、毎回起動する
             reuseExistingServer: false,
-            env: {...process.env, API_PROXY_TARGET: API_URL},
+            env: {
+                ...process.env,
+                VITE_PORT: "5174",
+                API_PROXY_TARGET: API_URL,
+            },
             timeout: FRONTEND_START_TIMEOUT_MS,
         },
     ],
