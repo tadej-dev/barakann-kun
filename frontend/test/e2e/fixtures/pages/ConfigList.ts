@@ -56,6 +56,11 @@ export class ConfigList {
     configItem(name: string): Locator {
         return this.root
             .locator("li")
-            .filter({ has: this.reorderHandle(name) })
+            .filter({
+                has: this.page.getByRole("button", {
+                    name: `${name}を並び替え`,
+                    exact: true,
+                }),
+            })
     }
 }
