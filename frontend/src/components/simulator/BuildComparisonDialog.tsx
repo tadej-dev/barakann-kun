@@ -290,7 +290,12 @@ export function BuildComparisonDialog({
                     )}
 
                     {!isLoading && !errorMessage && selectedBuilds.length >= 2 && (
-                        <div className="mt-5 overflow-x-auto rounded-lg border">
+                        <div
+                            className="mt-5 overflow-x-auto rounded-lg border"
+                            role="region"
+                            aria-label="構成比較表"
+                            tabIndex={0}
+                        >
                             <table className="w-full min-w-[760px] border-collapse text-sm">
                                 <thead className="bg-slate-50">
                                     <tr>

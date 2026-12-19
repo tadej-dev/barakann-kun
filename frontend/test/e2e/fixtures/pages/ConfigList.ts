@@ -55,7 +55,7 @@ export class ConfigList {
     // 名前から並び替え対象の構成行を取得
     configItem(name: string): Locator {
         return this.root
-            .getByRole("listitem")
+            .locator("li")
             .filter({ has: this.reorderHandle(name) })
     }
 }

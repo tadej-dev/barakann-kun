@@ -66,7 +66,7 @@ export class SimulatorPage {
     // カテゴリー名から選択済みパーツ一覧の行ボタンを取得
     selectedPartRow(category: string | RegExp): Locator {
         return this.selectedPartsTable
-            .getByRole("button")
+            .locator('[data-slot="selected-part-item"]')
             .filter({ hasText: category })
     }
 
