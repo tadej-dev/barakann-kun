@@ -11,7 +11,7 @@ import {
     X,
 } from "lucide-react"
 import {NavLink, useNavigate} from "react-router"
-import {lazy, Suspense, useState} from "react"
+import {lazy, Suspense, useRef, useState} from "react"
 
 import {ChunkErrorBoundary} from "@/components/common/ChunkErrorBoundary"
 import {
@@ -91,6 +91,7 @@ export function Header() {
     const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false) // アカウント削除の確認ダイアログを開いているか
     const [isNameDialogOpen, setIsNameDialogOpen] = useState(false) // 表示名変更ダイアログを開いているか
     const [nameDialogKey, setNameDialogKey] = useState(0) // 開くたびに値を変え、ダイアログの入力内容を現在の表示名から始め直す
+    const accountMenuTriggerRef = useRef<HTMLButtonElement>(null) // 閉鎖後の復帰先（アカウントメニューボタン）
 
     // 表示名の変更ダイアログを開く
     function openNameDialog() {
@@ -154,6 +155,7 @@ export function Header() {
 
                             <DropdownMenu>
                                 <DropdownMenuTrigger
+                                    ref={accountMenuTriggerRef}
                                     type="button"
                                     className="group flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 p-1 pr-2 text-left text-white shadow-xs transition-colors hover:border-slate-600 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-sky-400/40"
                                 >
@@ -342,6 +344,7 @@ export function Header() {
                             onRetry={() => void retry()}
                             onSkip={() => void skipSaveAndLogout()}
                             onCancel={cancel}
+                            returnFocusRef={accountMenuTriggerRef}
                         />
                     </Suspense>
                 </ChunkErrorBoundary>
@@ -356,6 +359,7 @@ export function Header() {
                             errorMessage={errorMessage}
                             onConfirm={() => void handleDeleteAccount()}
                             onDismiss={() => setIsDeleteDialogOpen(false)}
+                            returnFocusRef={accountMenuTriggerRef}
                         />
                     </Suspense>
                 </ChunkErrorBoundary>

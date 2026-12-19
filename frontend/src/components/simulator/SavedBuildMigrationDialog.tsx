@@ -1,5 +1,5 @@
 import {CloudUpload, X} from "lucide-react"
-import {useState} from "react"
+import {useState, type RefObject} from "react"
 
 import {Button} from "@/components/ui/button"
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card"
@@ -21,6 +21,7 @@ type SavedBuildMigrationDialogProps = {
     onToggle: (configId: string, checked: boolean) => void // 選択切替
     onConfirm: () => void // 保存
     onDismiss: () => void // 閉じる
+    returnFocusRef?: RefObject<HTMLElement | null> // 閉鎖後にフォーカスを戻す要素のref
 }
 
 // ブラウザの構成をアカウントへ引き継ぐ確認ダイアログ
@@ -38,6 +39,7 @@ export function SavedBuildMigrationDialog({
     onToggle,
     onConfirm,
     onDismiss,
+    returnFocusRef,
 }: SavedBuildMigrationDialogProps) {
     // 削除確認中のID
     const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
@@ -46,6 +48,7 @@ export function SavedBuildMigrationDialog({
         open,
         canDismissOnEscape: !isSubmitting,
         onDismiss,
+        returnFocusRef,
     })
 
     // 閉じている間は何も描画しない

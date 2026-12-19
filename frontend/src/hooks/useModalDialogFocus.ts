@@ -45,11 +45,39 @@ function findFocusReturnTarget(
     return trigger?.isConnected ? trigger : null
 }
 
+// イベント対象からダイアログ閉鎖後にフォーカスを戻す要素を解決
+function resolveFocusReturnElement(target: EventTarget | null): HTMLElement | null {
+    // HTML要素以外またはbody要素は戻り先に使わない
+    if (!(target instanceof HTMLElement) || target === document.body) {
+        return null
+    }
+
+    // メニュー内の項目ならメニューを開いたボタンを戻り先にする
+    const menu = target.closest('[role="menu"]')
+    // メニュー外の要素はそのまま戻り先にする
+    if (!menu) {
+        return target
+    }
+
+    // メニューIDが無い場合はメニュー項目自体を戻り先候補にする
+    if (!menu.id) {
+        return target
+    }
+
+    // メニュー表示中にメニューIDを指す開閉ボタン
+    const trigger = Array.from(
+        document.querySelectorAll<HTMLElement>("[aria-controls]"),
+    ).find((element) => element.getAttribute("aria-controls") === menu.id)
+
+    return trigger ?? target
+}
+
 // モーダルダイアログのフォーカス管理が受け取る設定
 type UseModalDialogFocusOptions = {
     open: boolean // ダイアログの表示状態
     canDismissOnEscape?: boolean // Escapeキーで閉じられるか
     onDismiss: () => void // Escapeキーで閉じるときの通知
+    returnFocusRef?: RefObject<HTMLElement | null> // 閉鎖後にフォーカスを戻す要素のref
 }
 
 // モーダルダイアログのフォーカス管理が返す値
@@ -63,11 +91,18 @@ export function useModalDialogFocus({
     open,
     canDismissOnEscape = true,
     onDismiss,
+    returnFocusRef,
 }: UseModalDialogFocusOptions): UseModalDialogFocusResult {
-    // フォーカスを閉じ込めるダイアログ要素
-    const dialogRef = useRef<HTMLDivElement>(null)
-    // 開く前に操作していた要素（閉じた後の戻り先）
-    const returnFocusRef = useRef<HTMLElement | null>(null)
+    const dialogRef = useRef<HTMLDivElement>(null) // フォーカスを閉じ込めるダイアログ要素
+    const rememberedFocusRef = useRef<HTMLElement | null>(null) // 開く前に操作していた要素
+    const explicitReturnFocusRef = useRef<RefObject<HTMLElement | null> | undefined>(
+        returnFocusRef,
+    ) // 外部指定の戻り先ref
+
+    // 外部指定の戻り先refを最新に同期（表示中の再描画でフォーカス移動をやり直さない）
+    useEffect(() => {
+        explicitReturnFocusRef.current = returnFocusRef
+    }, [returnFocusRef])
 
     // 閉鎖中のフォーカス記録と、表示中のフォーカス閉じ込め・復帰を同期
     useEffect(() => {
@@ -75,32 +110,14 @@ export function useModalDialogFocus({
         if (!open) {
             // フォーカス移動のたびに戻り先候補を更新
             function rememberFocus(event: FocusEvent) {
-                // フォーカスを受けた要素
-                const target = event.target
-                // HTML要素以外またはbody要素は戻り先に使わない
-                if (!(target instanceof HTMLElement) || target === document.body) {
+                // 戻り先として有効な要素
+                const resolved = resolveFocusReturnElement(event.target)
+                // bodyや非HTML要素への移動では直前の戻り先を消さない
+                if (!resolved) {
                     return
                 }
 
-                // メニュー内の項目ならメニューを開いたボタンを戻り先にする
-                const menu = target.closest('[role="menu"]')
-                // メニュー外の要素はそのまま戻り先にする
-                if (!menu) {
-                    returnFocusRef.current = target
-                    return
-                }
-
-                // メニューIDが無い場合はメニュー項目自体を戻り先候補にする
-                if (!menu.id) {
-                    returnFocusRef.current = target
-                    return
-                }
-
-                // メニュー表示中にメニューIDを指す開閉ボタン
-                const trigger = Array.from(
-                    document.querySelectorAll<HTMLElement>("[aria-controls]"),
-                ).find((element) => element.getAttribute("aria-controls") === menu.id)
-                returnFocusRef.current = trigger ?? target
+                rememberedFocusRef.current = resolved
             }
 
             document.addEventListener("focusin", rememberFocus)
@@ -110,8 +127,19 @@ export function useModalDialogFocus({
             }
         }
 
-        // ダイアログ本体へフォーカスを移し、読み上げの起点にする
+        // フォーカスを移す前のダイアログ本体
         const dialog = dialogRef.current
+        // 外部ref未指定かつ閉鎖中の記録が無い場合は、開く直前の操作要素を記録
+        if (!explicitReturnFocusRef.current && !rememberedFocusRef.current) {
+            // ダイアログへフォーカスを移す直前の操作要素
+            const activeElement = document.activeElement
+            // ダイアログ外のDOM要素のみ記録し、autoFocus済み子要素の誤記録を防ぐ
+            if (activeElement instanceof Node && !dialog?.contains(activeElement)) {
+                rememberedFocusRef.current = resolveFocusReturnElement(activeElement)
+            }
+        }
+
+        // ダイアログ本体へフォーカスを移し、読み上げの起点にする
         dialog?.focus()
 
         // 表示中にダイアログ外へフォーカスが移ったらダイアログ本体へ戻す
@@ -129,7 +157,11 @@ export function useModalDialogFocus({
         return () => {
             // 閉じ込め監視を解除してから開く前の要素へフォーカスを戻す
             document.removeEventListener("focusin", keepFocusInside)
-            findFocusReturnTarget(returnFocusRef.current)?.focus()
+            // 外部ref指定時はDOMから消えても別要素へ誤復帰させない
+            const returnTarget = explicitReturnFocusRef.current
+                ? explicitReturnFocusRef.current.current
+                : rememberedFocusRef.current
+            findFocusReturnTarget(returnTarget)?.focus()
         }
     }, [open])
 

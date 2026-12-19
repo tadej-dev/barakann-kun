@@ -1,4 +1,5 @@
 import {AlertTriangle, X} from "lucide-react"
+import type {RefObject} from "react"
 
 import {Button} from "@/components/ui/button"
 import {
@@ -18,6 +19,7 @@ type AccountDeleteDialogProps = {
     errorMessage: string | null // 削除に失敗した理由
     onConfirm: () => void // 削除を実行する処理
     onDismiss: () => void // 削除を取り消して閉じる処理
+    returnFocusRef?: RefObject<HTMLElement | null> // 閉鎖後にフォーカスを戻す要素のref
 }
 
 // アカウント削除前に、関連データも削除されることを明示する確認UI
@@ -27,12 +29,14 @@ export function AccountDeleteDialog({
     errorMessage,
     onConfirm,
     onDismiss,
+    returnFocusRef,
 }: AccountDeleteDialogProps) {
     // モーダル表示中のフォーカス閉じ込め・復帰・キーボード操作
     const {dialogRef, handleDialogKeyDown} = useModalDialogFocus({
         open,
         canDismissOnEscape: !isDeleting,
         onDismiss,
+        returnFocusRef,
     })
 
     // 閉じている間は何も描画しない

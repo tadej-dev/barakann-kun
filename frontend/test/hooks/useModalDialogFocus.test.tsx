@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {cleanup, fireEvent, render, screen} from "@testing-library/react"
+import type {RefObject} from "react"
 import {afterEach, describe, expect, it, vi} from "vitest"
 
 import {useModalDialogFocus} from "@/hooks/useModalDialogFocus"
@@ -13,6 +14,7 @@ type TestModalDialogProps = {
     canDismissOnEscape?: boolean // Escapeキーで閉じられるか
     hasFocusableChildren?: boolean // ダイアログ内に操作可能な要素を置くか
     onDismiss: () => void // Escapeキーで閉じるときの通知
+    returnFocusRef?: RefObject<HTMLElement | null> // 閉鎖後にフォーカスを戻す要素のref
 }
 
 // useModalDialogFocusの挙動を検証する最小限のテスト用ダイアログ
@@ -21,12 +23,14 @@ function TestModalDialog({
     canDismissOnEscape = true,
     hasFocusableChildren = true,
     onDismiss,
+    returnFocusRef,
 }: TestModalDialogProps) {
     // テスト対象のフォーカス管理フック
     const {dialogRef, handleDialogKeyDown} = useModalDialogFocus({
         open,
         canDismissOnEscape,
         onDismiss,
+        returnFocusRef,
     })
 
     // 非表示時はダイアログを描画しない
@@ -208,5 +212,172 @@ describe("useModalDialogFocus", () => {
             // 後続のテストへ余分な要素を残さない
             outsideButton.remove()
         }
+    })
+
+    // 遅延マウントで最初からopen=trueでもreturnFocusRefを最優先にフォーカスを戻すことを保証
+    it("最初からopenでマウントしてもreturnFocusRef指定先へフォーカスを戻す", () => {
+        // マウント前にフォーカスしている別ボタン
+        const otherButton = document.createElement("button")
+        otherButton.textContent = "別の操作"
+        // 閉鎖後にフォーカスを戻したい操作元ボタン
+        const trigger = document.createElement("button")
+        trigger.textContent = "アカウントメニュー"
+        document.body.append(otherButton, trigger)
+        // 外部から渡す戻り先ref
+        const returnFocusRef: RefObject<HTMLElement | null> = {current: trigger}
+
+        try {
+            otherButton.focus()
+            // 閉鎖状態を経由せずopen=trueでマウント
+            const {unmount} = render(
+                <TestModalDialog
+                    open
+                    onDismiss={vi.fn()}
+                    returnFocusRef={returnFocusRef}
+                />,
+            )
+            expect(screen.getByRole("dialog")).toBe(document.activeElement)
+
+            // アンマウントすると直前要素ではなく指定されたボタンへ戻る
+            unmount()
+            expect(trigger).toBe(document.activeElement)
+        } finally {
+            // 後続のテストへ余分な要素を残さない
+            otherButton.remove()
+            trigger.remove()
+        }
+    })
+
+    // returnFocusRef未指定の遅延マウント時は直前のactiveElementへ戻すことを保証
+    it("returnFocusRef未指定で最初からopenでマウントしても直前要素へ戻す", () => {
+        // ダイアログ表示前に操作していたボタン
+        const trigger = document.createElement("button")
+        trigger.textContent = "操作元"
+        document.body.append(trigger)
+
+        try {
+            trigger.focus()
+            // 閉鎖状態を経由せずopen=trueでマウント
+            const {unmount} = render(<TestModalDialog open onDismiss={vi.fn()} />)
+            expect(screen.getByRole("dialog")).toBe(document.activeElement)
+
+            // アンマウントするとマウント前にフォーカスしていたボタンへ戻る
+            unmount()
+            expect(trigger).toBe(document.activeElement)
+        } finally {
+            // 後続のテストへ余分な要素を残さない
+            trigger.remove()
+        }
+    })
+
+    // returnFocusRef先が閉鎖時にnullなら誤復帰や例外が起きないことを保証
+    it("returnFocusRef先がDOMから消えてnullになっても例外を出さず誤復帰しない", () => {
+        // 過去にフォーカスしていた無関係なボタン
+        const unrelatedButton = document.createElement("button")
+        unrelatedButton.textContent = "別のボタン"
+        // ダイアログ表示中に削除される操作元ボタン
+        const removedTrigger = document.createElement("button")
+        removedTrigger.textContent = "削除されるボタン"
+        document.body.append(unrelatedButton, removedTrigger)
+        // 外部から渡す戻り先ref
+        const returnFocusRef: RefObject<HTMLElement | null> = {current: removedTrigger}
+
+        try {
+            unrelatedButton.focus()
+            // 外部ref指定ありで最初からopen=trueでマウント
+            const {unmount} = render(
+                <TestModalDialog
+                    open
+                    onDismiss={vi.fn()}
+                    returnFocusRef={returnFocusRef}
+                />,
+            )
+            // 閉鎖前に操作元ボタンがDOMから消えrefがnullになった状態を再現
+            removedTrigger.remove()
+            returnFocusRef.current = null
+
+            expect(() => unmount()).not.toThrow()
+            expect(unrelatedButton).not.toBe(document.activeElement)
+        } finally {
+            // 後続のテストへ余分な要素を残さない
+            unrelatedButton.remove()
+            removedTrigger.remove()
+        }
+    })
+
+    // 表示中の再描画でreturnFocusRefが変わってもフォーカスを奪わず最新refへ戻すことを保証
+    it("表示中に別returnFocusRefで再描画しても内部フォーカスを奪わず最新refへ戻す", () => {
+        // 初回マウント時の戻り先ボタン
+        const initialTrigger = document.createElement("button")
+        initialTrigger.textContent = "初回ボタン"
+        // 再描画後に差し替える戻り先ボタン
+        const nextTrigger = document.createElement("button")
+        nextTrigger.textContent = "差し替えボタン"
+        document.body.append(initialTrigger, nextTrigger)
+        const initialRef: RefObject<HTMLElement | null> = {current: initialTrigger} // 初回ref
+        const nextRef: RefObject<HTMLElement | null> = {current: nextTrigger} // 差し替えref
+
+        try {
+            // 初回refを渡して表示
+            const {rerender, unmount} = render(
+                <TestModalDialog
+                    open
+                    onDismiss={vi.fn()}
+                    returnFocusRef={initialRef}
+                />,
+            )
+            // 先頭ボタンへTab移動
+            const dialog = screen.getByRole("dialog")
+            const firstButton = screen.getByRole("button", {name: "先頭ボタン"})
+            fireEvent.keyDown(dialog, {key: "Tab"})
+            expect(firstButton).toBe(document.activeElement)
+
+            // 別のrefオブジェクトで再描画しても先頭ボタンのフォーカスを維持
+            rerender(
+                <TestModalDialog
+                    open
+                    onDismiss={vi.fn()}
+                    returnFocusRef={nextRef}
+                />,
+            )
+            expect(firstButton).toBe(document.activeElement)
+
+            // アンマウント時は最新の差し替えref先へ戻す
+            unmount()
+            expect(nextTrigger).toBe(document.activeElement)
+        } finally {
+            // 後続のテストへ余分な要素を残さない
+            initialTrigger.remove()
+            nextTrigger.remove()
+        }
+    })
+
+    // returnFocusRef未指定のopenマウントでautoFocus済みダイアログ内要素を誤記録しないことを保証
+    it("autoFocus付きダイアログをreturnFocusRef未指定で開いても子要素を戻り先にしない", () => {
+        // 要素を残したままopenだけ切り替えて閉鎖時のfocus復帰を直接観測するテスト用ダイアログ
+        function PersistentModalDialog({open}: {open: boolean}) {
+            const {dialogRef} = useModalDialogFocus({
+                open,
+                onDismiss: vi.fn(),
+            })
+
+            return (
+                <div ref={dialogRef} role="dialog" tabIndex={-1}>
+                    <button type="button" autoFocus>
+                        先頭ボタン
+                    </button>
+                </div>
+            )
+        }
+
+        // autoFocus子要素を持つダイアログを最初からopen=trueでマウント
+        const {rerender} = render(<PersistentModalDialog open />)
+        // ダイアログ内の先頭ボタン（autoFocus対象）
+        const firstButton = screen.getByRole("button", {name: "先頭ボタン"})
+        expect(screen.getByRole("dialog")).toBe(document.activeElement)
+
+        // openをfalseにしたとき先頭ボタンへフォーカスを戻さない
+        rerender(<PersistentModalDialog open={false} />)
+        expect(firstButton).not.toBe(document.activeElement)
     })
 })

@@ -1,4 +1,5 @@
 import {CloudUpload} from "lucide-react"
+import type {RefObject} from "react"
 
 import {Button} from "@/components/ui/button"
 import {
@@ -22,6 +23,7 @@ type LogoutSaveDialogProps = {
     onRetry: () => void // 再試行
     onSkip: () => void // 保存なしでログアウト
     onCancel: () => void // キャンセル
+    returnFocusRef?: RefObject<HTMLElement | null> // 閉鎖後にフォーカスを戻す要素のref
 }
 
 // ログアウト前に、構成をブラウザへ保存していることを知らせるダイアログ
@@ -32,6 +34,7 @@ export function LogoutSaveDialog({
     onRetry,
     onSkip,
     onCancel,
+    returnFocusRef,
 }: LogoutSaveDialogProps) {
     // 表示中か（idleでは何も描画しない）
     const isOpen = status !== "idle"
@@ -39,6 +42,7 @@ export function LogoutSaveDialog({
     const {dialogRef, handleDialogKeyDown} = useModalDialogFocus({
         open: isOpen,
         onDismiss: onCancel,
+        returnFocusRef,
     })
 
     // 保存していないときは何も描画しない
