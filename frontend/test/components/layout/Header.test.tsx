@@ -161,6 +161,12 @@ describe("Header", () => {
         // 表示名と、表示名の頭文字（アバターのフォールバック）を出す
         within(menuButton).getByText("テ太")
         screen.getByText("テスト 太郎")
+        // 可視文字をaria-label等で上書きしない構成とし、計算済み読み上げ名への両方の含有を検証
+        expect(menuButton.getAttribute("aria-label")).toBeNull()
+        expect(menuButton.getAttribute("aria-labelledby")).toBeNull()
+        screen.getByRole("button", {
+            name: /テ太.*テスト 太郎.*アカウントメニューを開く/,
+        })
         // ログイン導線とは排他にする
         expect(screen.queryByText("Googleでログイン")).toBeNull()
         expect(screen.queryByText("認証状態を確認中…")).toBeNull()
