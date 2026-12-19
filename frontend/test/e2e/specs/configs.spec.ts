@@ -1,6 +1,10 @@
-import type { Locator, Page } from "@playwright/test"
+import type { Page } from "@playwright/test"
 
 import type { ConfigList } from "../fixtures/pages/ConfigList"
+import {
+    openConfigSidebar,
+    readVisibleConfigNames,
+} from "../fixtures/server"
 import { resetBrowserState } from "../fixtures/storage"
 import { expect, test } from "../fixtures/test"
 
@@ -42,16 +46,6 @@ async function seedConfigs(page: Page, configs: SeedConfig[]): Promise<void> {
         collectionKey: COLLECTION_STORAGE_KEY,
         items: configs,
     })
-}
-
-// 一覧に表示されている構成名のDOM順一覧
-async function readVisibleConfigNames(configList: ConfigList): Promise<string[]> {
-    const labels = await configList.root
-        .locator('button[aria-label$="を並び替え"]')
-        .evaluateAll((buttons) => buttons.map((button) =>
-            button.getAttribute("aria-label") ?? ""))
-
-    return labels.map((label) => label.replace(/を並び替え$/, ""))
 }
 
 // 保存済みの構成名の保存順一覧
@@ -124,26 +118,6 @@ async function readStoredOrderKeys(page: Page): Promise<string[]> {
     }, COLLECTION_STORAGE_KEY)
 }
 
-// スマホ幅でサイドバーを開くためのシミュレーター描画待ち
-async function openConfigSidebar(
-    page: Page,
-    configList: ConfigList,
-): Promise<void> {
-    // カテゴリー取得後にシミュレーターが描画されるまで待つ
-    await expect(page.getByText("選択中の構成", { exact: true })).toBeVisible()
-    // スマホ幅のときだけ開くボタンを押す
-    await configList.openIfMobile()
-    // 構成一覧の読み込み完了を、構成数バッジの表示で待つ
-    await expect(configList.countBadge).toHaveText(/^\d+ \/ 20$/)
-}
-
-// 上部の選択中構成カード
-function activeConfigCard(page: Page): Locator {
-    return page.locator('[data-slot="frame-panel"]').filter({
-        has: page.getByText("選択中の構成", { exact: true }),
-    })
-}
-
 // 追加ダイアログからの構成作成
 async function createConfig(
     page: Page,
@@ -193,7 +167,7 @@ test.describe("構成の管理", () => {
     }) => {
         await resetBrowserState(page)
         await simulatorPage.goto()
-        await openConfigSidebar(page, configList)
+        await openConfigSidebar(configList)
 
         // 起動時の「構成1」への構成追加
         await expect(configList.countBadge).toHaveText("1 / 20")
@@ -241,7 +215,7 @@ test.describe("構成の管理", () => {
             { id: "e2e-config-c", name: "構成C" },
         ])
         await simulatorPage.goto()
-        await openConfigSidebar(page, configList)
+        await openConfigSidebar(configList)
 
         // 投入した構成の表示順
         await expect(configList.countBadge).toHaveText("3 / 20")
@@ -252,16 +226,9 @@ test.describe("構成の管理", () => {
         ])
 
         // 先頭の構成Aから1つ下の構成Bへのマウスドラッグ
-        const sourceItem = configList.root.locator(
-            '[data-slot="sortable-item"][data-value="config:e2e-config-a"]',
-        )
-        const targetItem = configList.root.locator(
-            '[data-slot="sortable-item"][data-value="config:e2e-config-b"]',
-        )
+        const targetItem = configList.configItem("構成B")
         // ドラッグのつかみ手
-        const sourceHandle = sourceItem.getByRole("button", {
-            name: "構成Aを並び替え",
-        })
+        const sourceHandle = configList.reorderHandle("構成A")
         await expect(sourceHandle).toBeVisible()
         await expect(targetItem).toBeVisible()
 
@@ -305,13 +272,136 @@ test.describe("構成の管理", () => {
 
         // リロード後のDOM順が、保存した表示順（構成B・A・C）と一致する
         await page.reload()
-        await openConfigSidebar(page, configList)
+        await openConfigSidebar(configList)
         await expect(configList.countBadge).toHaveText("3 / 20")
         await expect.poll(() => readVisibleConfigNames(configList)).toEqual([
             "構成B",
             "構成A",
             "構成C",
         ])
+    })
+
+    // dnd-kitのキーボード操作による並び替えと保存を保証
+    test("キーボード操作で構成を並び替えできる", async ({
+        page,
+        configList,
+        simulatorPage,
+    }) => {
+        await seedConfigs(page, [
+            { id: "e2e-key-a", name: "構成A" },
+            { id: "e2e-key-b", name: "構成B" },
+            { id: "e2e-key-c", name: "構成C" },
+        ])
+        await simulatorPage.goto()
+        await openConfigSidebar(configList)
+
+        // 投入した構成の表示順
+        await expect(configList.countBadge).toHaveText("3 / 20")
+        await expect.poll(() => readVisibleConfigNames(configList)).toEqual([
+            "構成A",
+            "構成B",
+            "構成C",
+        ])
+
+        // 先頭の構成Aカードと並び替えハンドル
+        const sourceItem = configList.configItem("構成A")
+        const sourceHandle = configList.reorderHandle("構成A")
+        await expect(sourceHandle).toBeVisible()
+
+        // Spaceでドラッグ開始し、ArrowRightで1つ右へ移動したことを確認してからSpaceで確定
+        await sourceHandle.focus()
+        await expect(sourceHandle).toBeFocused()
+        await page.keyboard.press("Space")
+        await expect(sourceItem).toHaveAttribute("data-dragging", "true")
+        await page.keyboard.press("ArrowRight")
+        // dnd-kitのライブリージョンで移動先の更新完了を確認してから確定
+        await expect(
+            configList.root
+                .getByRole("status")
+                .filter({ hasText: "config:e2e-key-b" }),
+        ).toHaveCount(1)
+        await page.keyboard.press("Space")
+
+        // 表示順の更新とlocalStorageへの反映
+        await expect.poll(() => readVisibleConfigNames(configList)).toEqual([
+            "構成B",
+            "構成A",
+            "構成C",
+        ])
+        await expect.poll(() => readStoredOrderKeys(page)).toEqual([
+            "config:e2e-key-b",
+            "config:e2e-key-a",
+            "config:e2e-key-c",
+        ])
+
+        // リロード後のDOM順が、保存した表示順（構成B・A・C）と一致
+        await page.reload()
+        await openConfigSidebar(configList)
+        await expect(configList.countBadge).toHaveText("3 / 20")
+        await expect.poll(() => readVisibleConfigNames(configList)).toEqual([
+            "構成B",
+            "構成A",
+            "構成C",
+        ])
+    })
+
+    // チェックボックス選択から複数構成の一括削除とリロード後の維持を保証
+    test("複数の構成を一括削除でき、再読み込み後も残る構成が維持される", async ({
+        page,
+        configList,
+        simulatorPage,
+    }) => {
+        await seedConfigs(page, [
+            { id: "e2e-bulk-a", name: "構成A" },
+            { id: "e2e-bulk-b", name: "構成B" },
+            { id: "e2e-bulk-c", name: "構成C" },
+        ])
+        await simulatorPage.goto()
+        await openConfigSidebar(configList)
+
+        // 未選択の初期状態では一括削除ボタンは無効
+        await expect(configList.countBadge).toHaveText("3 / 20")
+        await expect(configList.bulkDeleteButton).toBeDisabled()
+
+        // 構成Aと構成Cを削除対象に選択
+        await configList.bulkDeleteCheckbox("構成A").click()
+        await configList.bulkDeleteCheckbox("構成C").click()
+        await expect(configList.bulkDeleteButton).toBeEnabled()
+        await expect(configList.bulkDeleteButton).toHaveText("一括削除 (2)")
+
+        // 一括削除の確認ダイアログを開いて削除を確定
+        await configList.bulkDeleteButton.click()
+        // 一括削除確認ダイアログ
+        const bulkDeleteDialog = page.getByRole("dialog", {
+            name: "選択した構成を削除",
+        })
+        await expect(bulkDeleteDialog).toBeVisible()
+        await expect(bulkDeleteDialog).toContainText(
+            "「構成A」、「構成C」を削除します。",
+        )
+        await bulkDeleteDialog.getByRole("button", { name: "削除する" }).click()
+        await expect(bulkDeleteDialog).toBeHidden()
+
+        // 選択した2件が消え、構成Bだけが残る
+        await expect(configList.savedBuildButton("構成A")).toBeHidden()
+        await expect(configList.savedBuildButton("構成C")).toBeHidden()
+        await expect(configList.savedBuildButton("構成B")).toBeVisible()
+        await expect(configList.countBadge).toHaveText("1 / 20")
+        await expect(configList.bulkDeleteButton).toBeDisabled()
+        await expect.poll(() => readStoredConfigNames(page)).toEqual(["構成B"])
+        await expect.poll(() => readStoredOrderKeys(page)).toEqual([
+            "config:e2e-bulk-b",
+        ])
+
+        // リロード後も構成Bだけが残る
+        await page.reload()
+        await openConfigSidebar(configList)
+        await expect(configList.countBadge).toHaveText("1 / 20")
+        await expect.poll(() => readVisibleConfigNames(configList)).toEqual([
+            "構成B",
+        ])
+        await expect(configList.savedBuildButton("構成A")).toBeHidden()
+        await expect(configList.savedBuildButton("構成C")).toBeHidden()
     })
 
     // パーツ選択の自動保存が構成一覧へ反映されることを保証
@@ -322,18 +412,10 @@ test.describe("構成の管理", () => {
         await simulatorPage.goto()
 
         // 上部カードの構成名による構成読み込み完了の判定
-        await expect(
-            activeConfigCard(page).getByText("構成1", { exact: true }),
-        ).toBeVisible()
+        await expect(simulatorPage.activeConfigHeading).toHaveText("構成1")
 
         // フレーム候補の先頭のキーボード選択
-        const firstCandidate = simulatorPage.candidatePartsTable
-            .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
-            .first()
-        await expect(firstCandidate).toBeVisible()
-        await firstCandidate.focus()
-        await page.keyboard.press("Enter")
-        await expect(firstCandidate).toHaveAttribute("aria-pressed", "true")
+        await simulatorPage.selectCandidateByKeyboard()
 
         // 自動保存の待ち時間後の構成一覧へのパーツ反映
         await expect
@@ -373,7 +455,7 @@ test.describe("構成の管理", () => {
         }))
         await seedConfigs(page, configs)
         await simulatorPage.goto()
-        await openConfigSidebar(page, configList)
+        await openConfigSidebar(configList)
 
         // 使用数と一覧件数の上限到達
         await expect(configList.countBadge).toHaveText(
@@ -396,7 +478,7 @@ test.describe("構成の管理", () => {
             { id: "e2e-only-config", name: "唯一の構成" },
         ])
         await simulatorPage.goto()
-        await openConfigSidebar(page, configList)
+        await openConfigSidebar(configList)
         await expect(configList.countBadge).toHaveText("1 / 20")
 
         // 唯一の構成の削除

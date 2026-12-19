@@ -103,7 +103,7 @@ function parseServerBuilds(payload: unknown): ServerBuild[] {
 }
 
 // CSRFトークンを取得し、変更系APIの本文へ載せる
-async function fetchCsrfToken(page: Page): Promise<string> {
+export async function fetchCsrfToken(page: Page): Promise<string> {
     // CSRFトークン取得の応答
     const response = await page.request.get("/api/auth/csrf")
     expect(response.ok()).toBe(true)
@@ -222,6 +222,55 @@ export async function ensureInitialServerConfig(page: Page): Promise<void> {
     // 初期構成の作成を兼ねた保存構成一覧の取得
     const response = await page.request.get("/api/builds")
     expect(response.ok()).toBe(true)
+}
+
+// アカウントに空の「構成1」1件だけを用意
+export async function prepareInitialServerConfig(page: Page): Promise<void> {
+    const csrfToken = await fetchCsrfToken(page) // 更新・削除で共用するCSRFトークン
+    const builds = await fetchServerBuilds(page) // 現在のアカウント構成
+    const kept = builds[0] // 残す構成（一覧取得時に初期構成が用意され、存在は1件以上）
+
+    // 残す構成が無い場合は初期状態を作れない
+    if (!kept) {
+        throw new Error("残すアカウント構成を取得できませんでした")
+    }
+
+    await deleteServerBuilds(page, builds.slice(1))
+
+    // 残した構成を空の構成1へ更新
+    const response = await page.request.put(
+        `/api/builds/${encodeURIComponent(kept.id)}`,
+        {
+            data: {
+                name: "構成1",
+                version: kept.version,
+                parts: [],
+                csrfToken,
+            },
+        },
+    )
+    expect(response.ok()).toBe(true)
+}
+
+// 現在のパーツ選択を複製して新しい構成を追加
+export async function addConfigFromCurrentParts(
+    page: Page,
+    configList: ConfigList,
+    name: string,
+): Promise<void> {
+    // スマホ幅のときだけ構成一覧を開く
+    await configList.openIfMobile()
+    await configList.addButton.click()
+
+    // 構成の追加ダイアログ
+    const addDialog = page.getByRole("dialog", { name: "新しい構成を追加" })
+    await expect(addDialog).toBeVisible()
+    await addDialog.getByRole("textbox").fill(name)
+    await addDialog.getByRole("button", { name: "追加する" }).click()
+    // 一覧へ追加されたことを、選択ボタンの表示で待つ
+    await expect(configList.savedBuildButton(name)).toBeVisible()
+    // 追加ダイアログが閉じるまで待ち、キー操作の対象を構成一覧だけにする
+    await expect(addDialog).toBeHidden()
 }
 
 // 指定した名前の保存構成をAPIでまとめて作成
@@ -522,18 +571,10 @@ export async function waitForConfigOrder(
 
 // 候補パーツ一覧の指定位置のフレームをキーボードで選択
 export async function selectFrameCandidate(
-    page: Page,
     simulatorPage: SimulatorPage,
     index: number,
 ): Promise<void> {
-    // 候補カード内の選択ボタン
-    const candidateButton = simulatorPage.candidatePartsTable
-        .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
-        .nth(index)
-    await expect(candidateButton).toBeVisible()
-    await candidateButton.focus()
-    await page.keyboard.press("Enter")
-    await expect(candidateButton).toHaveAttribute("aria-pressed", "true")
+    await simulatorPage.selectCandidateByKeyboard(index)
 }
 
 // 自動保存の構成更新応答を待つ
@@ -574,7 +615,7 @@ export async function selectFirstFrameAndWait(
     await closeConfigSidebar(configList)
     // 自動保存の構成更新応答
     const saveResponse = waitForBuildUpdateResponse(page)
-    await selectFrameCandidate(page, simulatorPage, 0)
+    await selectFrameCandidate(simulatorPage, 0)
     // 保存結果の応答
     const response = await saveResponse
     expect(response.ok()).toBe(true)
@@ -592,17 +633,9 @@ export async function dragConfigBelow(
 ): Promise<void> {
     await openConfigSidebar(configList)
     // ドラッグ元の並び替えハンドル
-    const sourceHandle = configList.root.getByRole("button", {
-        name: `${sourceName}を並び替え`,
-    })
+    const sourceHandle = configList.reorderHandle(sourceName)
     // ドロップ先の構成行
-    const targetItem = configList.root
-        .locator('[data-slot="sortable-item"]')
-        .filter({
-            has: page.getByRole("button", {
-                name: `${targetName}を並び替え`,
-            }),
-        })
+    const targetItem = configList.configItem(targetName)
     await expect(sourceHandle).toBeVisible()
     await expect(targetItem).toBeVisible()
 

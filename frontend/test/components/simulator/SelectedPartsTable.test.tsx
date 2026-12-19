@@ -70,8 +70,8 @@ describe("SelectedPartsTable", () => {
             }),
         })
 
-        expect(screen.getByText("フレーム")).toBeTruthy()
-        expect(screen.getByText("Madone")).toBeTruthy()
+        screen.getByText("フレーム")
+        screen.getByText("Madone")
         // タイヤ（前後）とシートポストは未選択のまま枠だけを表示
         expect(screen.getAllByText("+ パーツを選ぶ")).toHaveLength(3)
     })
@@ -89,8 +89,8 @@ describe("SelectedPartsTable", () => {
 
         expect(selectedButtons).toHaveLength(1)
         // 指定した枠（後輪）の項目だけが選択状態になる
-        expect(within(selectedButtons[0]).getByText("タイヤ")).toBeTruthy()
-        expect(within(selectedButtons[0]).getByText("後輪")).toBeTruthy()
+        within(selectedButtons[0]).getByText("タイヤ")
+        within(selectedButtons[0]).getByText("後輪")
     })
 
     // 行のクリックで、クリックした枠を選択対象にする
@@ -154,10 +154,10 @@ describe("SelectedPartsTable", () => {
             .getByText("シートポスト")
             .closest('[data-slot="selected-part-item"]') as HTMLElement
 
-        expect(within(row).getByText("専用シートポスト")).toBeTruthy()
-        expect(within(row).getByText("付属品")).toBeTruthy()
+        within(row).getByText("専用シートポスト")
+        within(row).getByText("付属品")
         // 単品定価は合計に含めないため、参考値として示す
-        expect(within(row).getByText(/30,000/)).toBeTruthy()
+        within(row).getByText(/30,000/)
     })
 
     // 選択済みの行だけに解除ボタンを出し、押した枠を通知する

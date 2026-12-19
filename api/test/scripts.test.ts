@@ -78,17 +78,88 @@ describe("check-production-config.mjs", () => {
     it("コメント内UUIDを無視し有効な本番UUIDだけを通過させる", () => {
         const commentedValid = [
             "{",
-            '  // "database_id": "11111111-1111-4111-8111-111111111111"',
-            '  "database_id": "00000000-0000-0000-0000-000000000000"',
+            '  "d1_databases": [',
+            "    {",
+            '      // "database_id": "11111111-1111-4111-8111-111111111111"',
+            '      "database_id": "00000000-0000-0000-0000-000000000000"',
+            "    }",
+            "  ]",
             "}",
         ].join("\n")
         expect(validateProductionConfigText(commentedValid).ok).toBe(false)
 
-        const invalidUuid = '{"database_id": "not-a-valid-uuid"}'
+        const invalidUuid = JSON.stringify({
+            d1_databases: [{database_id: "not-a-valid-uuid"}],
+        })
         expect(validateProductionConfigText(invalidUuid).ok).toBe(false)
 
-        const validConfig = '{"database_id": "a1b2c3d4-e5f6-4a7b-8c9d-0123456789ab"}'
+        const validConfig = JSON.stringify({
+            d1_databases: [{database_id: "a1b2c3d4-e5f6-4a7b-8c9d-0123456789ab"}],
+        })
         expect(validateProductionConfigText(validConfig)).toEqual({
+            ok: true,
+            databaseId: "a1b2c3d4-e5f6-4a7b-8c9d-0123456789ab",
+            message: "本番D1設定を確認しました。",
+        })
+    })
+
+    // 非JSON文字列や複数d1_databasesの2件目不正、有効なJSONC（コメント・末尾カンマ付き）を検証
+    it("非JSON文字列と2件目以降の不正database_idを拒否し有効なJSONCを通過させる", () => {
+        // UUIDを含んでいてもJSONとして解釈できない文字列は拒否
+        const nonJsonWithUuid =
+            'broken text "database_id": "a1b2c3d4-e5f6-4a7b-8c9d-0123456789ab"'
+        expect(validateProductionConfigText(nonJsonWithUuid).ok).toBe(false)
+
+        // d1_databasesが存在しないまたは空配列のJSONは拒否
+        expect(
+            validateProductionConfigText(
+                '{"database_id": "a1b2c3d4-e5f6-4a7b-8c9d-0123456789ab"}',
+            ).ok,
+        ).toBe(false)
+        expect(validateProductionConfigText('{"d1_databases": []}').ok).toBe(false)
+
+        // 2件目のd1_databasesがプレースホルダUUIDの場合は拒否
+        const secondPlaceholder = JSON.stringify({
+            d1_databases: [
+                {database_id: "a1b2c3d4-e5f6-4a7b-8c9d-0123456789ab"},
+                {database_id: "00000000-0000-0000-0000-000000000000"},
+            ],
+        })
+        expect(validateProductionConfigText(secondPlaceholder)).toMatchObject({
+            ok: false,
+            databaseId: "00000000-0000-0000-0000-000000000000",
+        })
+
+        // 2件目のd1_databasesがUUID形式不正の場合は拒否
+        const secondInvalidUuid = JSON.stringify({
+            d1_databases: [
+                {database_id: "a1b2c3d4-e5f6-4a7b-8c9d-0123456789ab"},
+                {database_id: "invalid-second-id"},
+            ],
+        })
+        expect(validateProductionConfigText(secondInvalidUuid)).toMatchObject({
+            ok: false,
+            databaseId: "invalid-second-id",
+        })
+
+        // コメントと末尾カンマを含む有効なJSONC（複数D1・文字列内のカンマ閉じ括弧含む）を通過させる
+        const validJsonc = [
+            "{",
+            '  // 文字列リテラル内の ",}" や URL は保持する',
+            '  "note": "keep,},]",',
+            '  "d1_databases": [',
+            "    {",
+            '      "binding": "DB",',
+            '      "database_id": "a1b2c3d4-e5f6-4a7b-8c9d-0123456789ab",',
+            "    },",
+            "    {",
+            '      "binding": "DB_REPLICA",',
+            '      "database_id": "b2c3d4e5-f6a7-4b8c-9d0e-123456789abc",',
+            "    },",
+            "  ],",
+            "}",
+        ].join("\n")
+        expect(validateProductionConfigText(validJsonc)).toEqual({
             ok: true,
             databaseId: "a1b2c3d4-e5f6-4a7b-8c9d-0123456789ab",
             message: "本番D1設定を確認しました。",

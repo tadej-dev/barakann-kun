@@ -2,10 +2,7 @@
 import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react"
 import {afterEach, describe, expect, it, vi} from "vitest"
 
-import {
-    DisplayNameDialog,
-    MAX_DISPLAY_NAME_LENGTH,
-} from "@/features/auth/DisplayNameDialog"
+import {DisplayNameDialog} from "@/features/auth/DisplayNameDialog"
 
 // テスト後にDOMを初期化
 afterEach(cleanup)
@@ -27,22 +24,35 @@ describe("DisplayNameDialog", () => {
         const saveButton = screen.getByRole("button", {name: "変更する"}) as HTMLButtonElement
 
         expect(input.value).toBe("初期ユーザー")
+        expect(input.getAttribute("maxlength")).toBeNull()
         expect(saveButton.disabled).toBe(false)
 
         // 空白のみは保存不可
         fireEvent.change(input, {target: {value: "   "}})
         expect(saveButton.disabled).toBe(true)
 
-        // 絵文字100文字は有効
+        // 仕様上限の100文字は有効
         fireEvent.change(input, {
-            target: {value: "🚲".repeat(MAX_DISPLAY_NAME_LENGTH)},
+            target: {value: "🚲".repeat(100)},
         })
         expect(saveButton.disabled).toBe(false)
-        expect(screen.getByText("100 / 100文字")).toBeTruthy()
+        screen.getByText("100 / 100文字")
 
-        // 絵文字101文字は無効
+        // 仕様上限超過の101文字は無効
         fireEvent.change(input, {
-            target: {value: "🚲".repeat(MAX_DISPLAY_NAME_LENGTH + 1)},
+            target: {value: "🚲".repeat(101)},
+        })
+        expect(saveButton.disabled).toBe(true)
+
+        // BMP文字でも100文字は有効・101文字は無効
+        fireEvent.change(input, {
+            target: {value: "あ".repeat(100)},
+        })
+        expect(saveButton.disabled).toBe(false)
+        screen.getByText("100 / 100文字")
+
+        fireEvent.change(input, {
+            target: {value: "あ".repeat(101)},
         })
         expect(saveButton.disabled).toBe(true)
     })
@@ -108,5 +118,31 @@ describe("DisplayNameDialog", () => {
             expect(onSubmit).toHaveBeenCalledWith("成功ユーザー")
         })
         expect(screen.queryByRole("alert")).toBeNull()
+    })
+
+    // IME変換中のEnterキーでは送信せず、変換確定後のEnterキーでは送信することを検証
+    it("IME変換中のEnterキーでは送信せず通常のEnterキーで送信", async () => {
+        const onSubmit = vi.fn().mockResolvedValue(undefined) // 保存コールバック
+
+        render(
+            <DisplayNameDialog
+                open={true}
+                currentName="変換テスト"
+                onSubmit={onSubmit}
+                onDismiss={vi.fn()}
+            />,
+        )
+
+        const input = screen.getByRole("textbox")
+
+        // IME変換中のEnterキーでは送信しない
+        fireEvent.keyDown(input, {key: "Enter", isComposing: true})
+        expect(onSubmit).not.toHaveBeenCalled()
+
+        // 変換中でないEnterキーでは送信を実行
+        fireEvent.keyDown(input, {key: "Enter", isComposing: false})
+        await waitFor(() => {
+            expect(onSubmit).toHaveBeenCalledWith("変換テスト")
+        })
     })
 })

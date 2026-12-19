@@ -17,6 +17,7 @@ const RESET_USER_DATA_SQL = [ // ユーザー関連データを消すSQL
     "DELETE FROM auth_accounts;",
     "DELETE FROM users;",
 ].join(" ")
+const DELETE_SESSIONS_SQL = "DELETE FROM sessions;" // セッション行だけを消すSQL
 
 // E2E専用D1が作られているか
 export function hasE2eDatabase(): boolean {
@@ -57,6 +58,11 @@ function executeE2eD1(sql: string): void {
 // アカウント・保存構成・セッションを消してE2E開始時の状態へ戻す
 export function resetE2eUserData(): void {
     executeE2eD1(RESET_USER_DATA_SQL)
+}
+
+// D1のセッション行だけを削除し、実環境と同じセッション失効状態を再現
+export function deleteE2eSessions(): void {
+    executeE2eD1(DELETE_SESSIONS_SQL)
 }
 
 // APIの起動完了を待つ

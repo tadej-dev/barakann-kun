@@ -613,4 +613,114 @@ describe("useConfigAutoSave（未ログイン時）", () => {
         })
         expect(saveCalls).toHaveBeenCalledTimes(1)
     })
+
+    // 保存中の再編集を保留し、初回保存の完了後に最新の選択内容で追送することを検証
+    it("保存中の再編集を完了後に最新パーツで自動保存する", async () => {
+        // 保存呼び出しと最終保存結果を記録するスパイ
+        const saveCalls = vi.fn()
+        // 1回目の保存完了を後から制御するための解決関数
+        let resolveFirstSave: ((saved: SavedBuild) => void) | undefined
+
+        const {result} = renderHook(() => {
+            const [selectedParts, setSelectedParts] = useState<SelectedParts>({
+                frame: createPart(1),
+            })
+            const [config, setConfig] = useState<SavedBuild>({
+                id: "pending-1",
+                name: "構成1",
+                version: 1,
+                createdAt: "2026-08-10T00:00:00.000Z",
+                updatedAt: "2026-08-10T00:00:00.000Z",
+                parts: [{slotKey: "frame", partId: 1, price: 1000, weight: 200}],
+            })
+            const updateConfig = useCallback((
+                target: SavedBuild,
+                parts: SavedBuildPart[],
+            ) => {
+                saveCalls(parts)
+                // 保存後の最新構成
+                const nextConfig: SavedBuild = {
+                    ...target,
+                    version: target.version + 1,
+                    parts,
+                }
+
+                // 1回目の保存は未完了のまま保持して保存中状態を作る
+                if (saveCalls.mock.calls.length === 1) {
+                    return new Promise<SavedBuild>((resolve) => {
+                        resolveFirstSave = (saved) => {
+                            setConfig(saved)
+                            resolve(saved)
+                        }
+                    })
+                }
+
+                setConfig(nextConfig)
+                return Promise.resolve(nextConfig)
+            }, [])
+            const collection = {
+                configs: [config],
+                configsOperation: null,
+                updateConfig,
+            } as unknown as ConfigCollection
+
+            useConfigAutoSave({
+                collection,
+                selectedParts,
+                activeConfigId: "pending-1",
+                isConfigLoading: false,
+                isActiveConfigLoaded: true,
+                autoSaveEnabled: true,
+            })
+
+            return {config, setSelectedParts}
+        })
+
+        // 1回目の編集で自動保存を開始し、通信中の状態にする
+        act(() => {
+            result.current.setSelectedParts({frame: createPart(10)})
+        })
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(AUTO_SAVE_DELAY_MS)
+        })
+        expect(saveCalls).toHaveBeenCalledTimes(1)
+        expect(saveCalls.mock.calls[0]?.[0]).toEqual([
+            {slotKey: "frame", partId: 10, price: 1000, weight: 200},
+        ])
+
+        // 保存中に連続で再編集しても、完了前には追加送信されない
+        act(() => {
+            result.current.setSelectedParts({frame: createPart(20)})
+        })
+        act(() => {
+            result.current.setSelectedParts({frame: createPart(30)})
+        })
+        expect(saveCalls).toHaveBeenCalledTimes(1)
+
+        // 1回目の保存を完了させ、保留していた再保存を予約させる
+        await act(async () => {
+            resolveFirstSave?.({
+                id: "pending-1",
+                name: "構成1",
+                version: 2,
+                createdAt: "2026-08-10T00:00:00.000Z",
+                updatedAt: "2026-08-10T00:00:00.000Z",
+                parts: [{slotKey: "frame", partId: 10, price: 1000, weight: 200}],
+            })
+            await Promise.resolve()
+        })
+
+        // 待機時間後に最新パーツ(30)だけで2回目の保存が走る
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(AUTO_SAVE_DELAY_MS)
+        })
+        expect(saveCalls).toHaveBeenCalledTimes(2)
+        expect(saveCalls.mock.calls[1]?.[0]).toEqual([
+            {slotKey: "frame", partId: 30, price: 1000, weight: 200},
+        ])
+        expect(result.current.config.parts).toEqual([
+            {slotKey: "frame", partId: 30, price: 1000, weight: 200},
+        ])
+        expect(result.current.config.version).toBe(3)
+    })
 })

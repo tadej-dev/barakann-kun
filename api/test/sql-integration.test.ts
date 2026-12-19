@@ -3,7 +3,10 @@ import {readFileSync} from "node:fs"
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
 
 import {createD1AuthAdapter} from "../src/auth/d1-auth-adapter"
-import {D1ConfigOrderRepository} from "../src/db/config-order-repository"
+import {
+    D1ConfigOrderRepository,
+    InvalidConfigOrderError,
+} from "../src/db/config-order-repository"
 import {D1AccountRepository} from "../src/db/d1-account-repository"
 import {D1CatalogRepository} from "../src/db/d1-catalog-repository"
 import {D1SavedBuildRepository} from "../src/db/d1-saved-build-repository"
@@ -191,6 +194,39 @@ describe("SQL結合テスト", () => {
 
         expect(await order.save(USER_ID, reversed)).toEqual(reversed)
         expect(await order.list(USER_ID)).toEqual(reversed)
+    })
+
+    // 表示順の取得で削除済み構成を除き新規構成を末尾へ補完し、不正な並び順の保存を拒否
+    it("表示順の合成と不正順の拒否が実SQLで成立する", async () => {
+        const builds = new D1SavedBuildRepository(context.database)
+        const order = new D1ConfigOrderRepository(context.database)
+
+        // 構成を2件作成し、逆順を保存
+        const first = await builds.create(USER_ID, "構成A", [])
+        const second = await builds.create(USER_ID, "構成B", [])
+        const firstKey = `config:${first.id}`
+        const secondKey = `config:${second.id}`
+
+        await order.save(USER_ID, [secondKey, firstKey])
+
+        // 構成Aを削除し、新しく構成Cを追加
+        await builds.delete(USER_ID, first.id, first.version)
+        const third = await builds.create(USER_ID, "構成C", [])
+        const thirdKey = `config:${third.id}`
+
+        // 削除済みの構成Aは除外され、新規の構成Cは保存順の末尾へ補完される
+        expect(await order.list(USER_ID)).toEqual([secondKey, thirdKey])
+
+        // 欠落・重複・存在しないキーの保存はInvalidConfigOrderErrorで拒否
+        await expect(order.save(USER_ID, [secondKey]))
+            .rejects.toThrow(InvalidConfigOrderError)
+        await expect(order.save(USER_ID, [secondKey, secondKey]))
+            .rejects.toThrow(InvalidConfigOrderError)
+        await expect(order.save(USER_ID, [secondKey, "config:missing-id"]))
+            .rejects.toThrow(InvalidConfigOrderError)
+
+        // 拒否後も既存の表示順は壊れていない
+        expect(await order.list(USER_ID)).toEqual([secondKey, thirdKey])
     })
 
     // パーツ付きの作成では、保存時点の価格・重量を保存
@@ -526,6 +562,71 @@ describe("SQL結合テスト", () => {
         ).toEqual({kind: "not_found"})
     })
 
+    // アカウント削除のバッチ途中でSQL失敗した場合に全テーブルの変更を取り消すことを確認
+    it("アカウント削除のバッチ途中失敗でユーザーと関連データをロールバックする", async () => {
+        const buildRepository = new D1SavedBuildRepository(context.database)
+        const orderRepository = new D1ConfigOrderRepository(context.database)
+        const accountRepository = new D1AccountRepository(context.database)
+        const adapter = createD1AuthAdapter(context.database, "test-secret")
+        const frameId = seedFramePart(context.sqlite)
+
+        // 保存構成・パーツ・表示順・セッション・OAuth紐付けを用意
+        const created = await buildRepository.create(USER_ID, "保持対象構成", [
+            {slotKey: "frame", partId: frameId},
+        ])
+        await orderRepository.save(USER_ID, [`config:${created.id}`])
+        await adapter.createSession!({
+            sessionToken: "rollback-session-token",
+            userId: USER_ID,
+            expires: new Date("2027-01-01T00:00:00.000Z"),
+        })
+        await adapter.linkAccount!({
+            userId: USER_ID,
+            provider: "google",
+            providerAccountId: "google-rollback-1",
+            type: "oidc",
+        })
+
+        // バッチ最終段のusers削除だけを失敗させ、先行DELETEのロールバックを検証
+        context.sqlite.exec(`
+            CREATE TRIGGER fail_users_delete
+            BEFORE DELETE ON users
+            BEGIN
+                SELECT RAISE(ABORT, 'forced account delete failure');
+            END;
+        `)
+
+        await expect(accountRepository.deleteUser(USER_ID))
+            .rejects.toThrow("forced account delete failure")
+
+        // ユーザー本体と関連テーブルの全データがそのまま残っている
+        const userCount = context.sqlite
+            .prepare("SELECT COUNT(*) AS count FROM users WHERE id = ?")
+            .get(USER_ID) as {count: number}
+        const buildCount = context.sqlite
+            .prepare("SELECT COUNT(*) AS count FROM saved_builds WHERE user_id = ?")
+            .get(USER_ID) as {count: number}
+        const partCount = context.sqlite
+            .prepare("SELECT COUNT(*) AS count FROM saved_build_parts WHERE saved_build_id = ?")
+            .get(created.id) as {count: number}
+        const orderCount = context.sqlite
+            .prepare("SELECT COUNT(*) AS count FROM saved_build_orders WHERE user_id = ?")
+            .get(USER_ID) as {count: number}
+        const sessionCount = context.sqlite
+            .prepare("SELECT COUNT(*) AS count FROM sessions WHERE user_id = ?")
+            .get(USER_ID) as {count: number}
+        const accountCount = context.sqlite
+            .prepare("SELECT COUNT(*) AS count FROM auth_accounts WHERE user_id = ?")
+            .get(USER_ID) as {count: number}
+
+        expect(userCount.count).toBe(1)
+        expect(buildCount.count).toBe(1)
+        expect(partCount.count).toBe(1)
+        expect(orderCount.count).toBe(1)
+        expect(sessionCount.count).toBe(1)
+        expect(accountCount.count).toBe(1)
+    })
+
     // D1CatalogRepositoryが実SQLiteからカテゴリー順・規格・付属品・占有カテゴリーを復元することを検証
     it("D1CatalogRepositoryがカテゴリー・パーツ・関連テーブルを正しく取得", async () => {
         const now = "2026-01-01T00:00:00.000Z"
@@ -674,6 +775,69 @@ describe("SQL結合テスト", () => {
         expect(otherUserCount.count).toBe(1)
     })
 
+    // セッション有効期限の過去・境界同時刻・未来を実SQLiteと実時刻で検証
+    it("createD1AuthAdapterがセッション有効期限の前後と境界を実時刻で判定する", async () => {
+        const adapter = createD1AuthAdapter(context.database, "test-secret")
+        // 全セッションを未期限切れの時刻で登録してから判定時刻へ進める
+        vi.useFakeTimers()
+        vi.setSystemTime(new Date("2026-06-01T11:00:00.000Z"))
+
+        const beforeNow = new Date("2026-06-01T11:59:59.999Z") // 判定時刻の1ミリ秒前
+        const exactNow = new Date("2026-06-01T12:00:00.000Z") // 判定時刻と同一の境界
+        const afterNow = new Date("2026-06-01T12:00:00.001Z") // 判定時刻の1ミリ秒後
+
+        await adapter.createSession!({
+            sessionToken: "expired-boundary-token",
+            userId: USER_ID,
+            expires: beforeNow,
+        })
+        await adapter.createSession!({
+            sessionToken: "exact-boundary-token",
+            userId: USER_ID,
+            expires: exactNow,
+        })
+        await adapter.createSession!({
+            sessionToken: "valid-boundary-token",
+            userId: USER_ID,
+            expires: afterNow,
+        })
+
+        // 3件すべてがDBに保存されていることを確認してから判定時刻へ進める
+        const storedCount = context.sqlite
+            .prepare("SELECT COUNT(*) AS count FROM sessions WHERE user_id = ?")
+            .get(USER_ID) as {count: number}
+        expect(storedCount.count).toBe(3)
+
+        vi.setSystemTime(exactNow)
+
+        // 期限切れと境界同時刻は取得できず、1ミリ秒未来のセッションだけ取得できる
+        expect(await adapter.getSessionAndUser!("expired-boundary-token")).toBeNull()
+        expect(await adapter.getSessionAndUser!("exact-boundary-token")).toBeNull()
+        const validSession = await adapter.getSessionAndUser!("valid-boundary-token")
+        expect(validSession?.user.id).toBe(USER_ID)
+        expect(validSession?.session.expires.toISOString()).toBe(afterNow.toISOString())
+
+        // 更新も同様に期限切れと境界同時刻を除外し、有効セッションのみ延長
+        const extendedExpires = new Date("2026-06-02T12:00:00.000Z")
+        expect(
+            await adapter.updateSession!({
+                sessionToken: "expired-boundary-token",
+                expires: extendedExpires,
+            }),
+        ).toBeNull()
+        expect(
+            await adapter.updateSession!({
+                sessionToken: "exact-boundary-token",
+                expires: extendedExpires,
+            }),
+        ).toBeNull()
+        const updatedSession = await adapter.updateSession!({
+            sessionToken: "valid-boundary-token",
+            expires: extendedExpires,
+        })
+        expect(updatedSession?.expires.toISOString()).toBe(extendedExpires.toISOString())
+    })
+
     // isMissingSavedBuildSchemaErrorが0069のupdate_token列不足も検知できることを確認
     it("isMissingSavedBuildSchemaErrorがupdate_token列不足を直接・cause経由ともに検知", () => {
         expect(
@@ -689,5 +853,225 @@ describe("SQL結合テスト", () => {
         expect(
             isMissingSavedBuildSchemaError(new Error("no such column: unrelated_column")),
         ).toBe(false)
+    })
+
+    // 0061時点の既存データが0062以降の再構築マイグレーション通過後も欠損せず保持されることを検証
+    it("0062以降のマイグレーションで既存ユーザー・構成・パーツ・表示順を保持し外部キー整合性を維持", () => {
+        const {sqlite} = createSqliteD1()
+
+        try {
+            const appliedBefore = applyMigrations(sqlite, {upTo: "0061"})
+            expect(appliedBefore.at(-1)?.startsWith("0061_")).toBe(true)
+
+            const framePartId = seedFramePart(sqlite) // パーツ参照整合性確認用のフレームID
+            const legacyUserId = "user-legacy" // 0061時点で登録済みのユーザーID
+            const legacyBuild1Id = "build-legacy-1" // 標準枠config_slot='1'を持つ保存構成ID
+            const legacyBuild2Id = "build-legacy-2" // 追加枠config_slot=NULLの保存構成ID
+            const createdAt = "2026-01-01T00:00:00.000Z" // テストデータの作成日時
+
+            sqlite.prepare(
+                `INSERT INTO users (id, display_name, email, image_url, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?)`,
+            ).run(
+                legacyUserId,
+                "Google User",
+                "legacy@example.com",
+                "https://example.com/avatar.png",
+                createdAt,
+                createdAt,
+            )
+
+            sqlite.prepare(
+                `INSERT INTO auth_accounts (
+                     user_id, provider, provider_account_id, created_at, updated_at
+                 ) VALUES (?, ?, ?, ?, ?)`,
+            ).run(legacyUserId, "google", "hashed-sub-legacy", createdAt, createdAt)
+
+            sqlite.prepare(
+                `INSERT INTO sessions (
+                     id, user_id, token_hash, expires_at, created_at, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?)`,
+            ).run(
+                "session-legacy",
+                legacyUserId,
+                "token-hash-legacy",
+                "2099-01-01T00:00:00.000Z",
+                createdAt,
+                createdAt,
+            )
+
+            sqlite.prepare(
+                `INSERT INTO saved_builds (
+                     id, user_id, name, version, created_at, updated_at, config_slot, share_token
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            ).run(
+                legacyBuild1Id,
+                legacyUserId,
+                "ヒルクライム構成",
+                2,
+                createdAt,
+                "2026-01-02T00:00:00.000Z",
+                "1",
+                "0123456789abcdef0123456789abcdef",
+            )
+            sqlite.prepare(
+                `INSERT INTO saved_builds (
+                     id, user_id, name, version, created_at, updated_at, config_slot, share_token
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            ).run(
+                legacyBuild2Id,
+                legacyUserId,
+                "ロングライド構成",
+                1,
+                "2026-01-03T00:00:00.000Z",
+                "2026-01-04T00:00:00.000Z",
+                null,
+                null,
+            )
+
+            sqlite.prepare(
+                `INSERT INTO saved_build_parts (
+                     saved_build_id, slot_key, part_id, price, weight, created_at, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            ).run(
+                legacyBuild1Id,
+                "frame",
+                framePartId,
+                100000,
+                1000,
+                createdAt,
+                "2026-01-02T00:00:00.000Z",
+            )
+            sqlite.prepare(
+                `INSERT INTO saved_build_parts (
+                     saved_build_id, slot_key, part_id, price, weight, created_at, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            ).run(
+                legacyBuild2Id,
+                "frame",
+                framePartId,
+                120000,
+                950,
+                "2026-01-03T00:00:00.000Z",
+                "2026-01-04T00:00:00.000Z",
+            )
+
+            sqlite.prepare(
+                `INSERT INTO saved_build_orders (user_id, item_key, sort_order)
+                 VALUES (?, ?, ?)`,
+            ).run(legacyUserId, "config:1", 0)
+            sqlite.prepare(
+                `INSERT INTO saved_build_orders (user_id, item_key, sort_order)
+                 VALUES (?, ?, ?)`,
+            ).run(legacyUserId, `build:${legacyBuild2Id}`, 1)
+
+            // 0062（users再構築）から最新マイグレーションまでを既存データ入りDBへ適用
+            const appliedAfter = applyMigrations(sqlite, {from: "0062"})
+            expect(appliedAfter[0]?.startsWith("0062_")).toBe(true)
+
+            // usersは個人情報列が削除され、ID・作成日時を引き継ぎつつ仮名へ置換されている
+            const userColumns = (
+                sqlite.pragma("table_info(users)") as {name: string}[]
+            ).map((column) => column.name)
+            expect(userColumns).not.toContain("email")
+            expect(userColumns).not.toContain("image_url")
+            expect(
+                sqlite.prepare(
+                    "SELECT id, display_name, created_at FROM users WHERE id = ?",
+                ).get(legacyUserId),
+            ).toEqual({
+                id: legacyUserId,
+                display_name: "ユーザー",
+                created_at: createdAt,
+            })
+
+            // auth_accountsとsessionsの行がCASCADE削除されずに残っている
+            expect(
+                sqlite.prepare(
+                    "SELECT user_id, provider, provider_account_id FROM auth_accounts WHERE user_id = ?",
+                ).all(legacyUserId),
+            ).toEqual([{
+                user_id: legacyUserId,
+                provider: "google",
+                provider_account_id: "hashed-sub-legacy",
+            }])
+            expect(
+                sqlite.prepare(
+                    "SELECT id, user_id, token_hash FROM sessions WHERE user_id = ?",
+                ).all(legacyUserId),
+            ).toEqual([{
+                id: "session-legacy",
+                user_id: legacyUserId,
+                token_hash: "token-hash-legacy",
+            }])
+
+            // saved_buildsとsaved_build_partsの全行が再構築を経ても保持されている
+            expect(
+                sqlite.prepare(
+                    "SELECT id, user_id, name, version FROM saved_builds WHERE user_id = ? ORDER BY id",
+                ).all(legacyUserId),
+            ).toEqual([
+                {
+                    id: legacyBuild1Id,
+                    user_id: legacyUserId,
+                    name: "ヒルクライム構成",
+                    version: 2,
+                },
+                {
+                    id: legacyBuild2Id,
+                    user_id: legacyUserId,
+                    name: "ロングライド構成",
+                    version: 1,
+                },
+            ])
+            expect(
+                sqlite.prepare(
+                    `SELECT saved_build_id, slot_key, part_id, price, weight
+                     FROM saved_build_parts
+                     ORDER BY saved_build_id, slot_key`,
+                ).all(),
+            ).toEqual([
+                {
+                    saved_build_id: legacyBuild1Id,
+                    slot_key: "frame",
+                    part_id: framePartId,
+                    price: 100000,
+                    weight: 1000,
+                },
+                {
+                    saved_build_id: legacyBuild2Id,
+                    slot_key: "frame",
+                    part_id: framePartId,
+                    price: 120000,
+                    weight: 950,
+                },
+            ])
+
+            // saved_build_ordersは0066で構成IDベースのキーへ移行された状態で保持されている
+            expect(
+                sqlite.prepare(
+                    `SELECT user_id, item_key, sort_order
+                     FROM saved_build_orders
+                     WHERE user_id = ?
+                     ORDER BY sort_order`,
+                ).all(legacyUserId),
+            ).toEqual([
+                {
+                    user_id: legacyUserId,
+                    item_key: `config:${legacyBuild1Id}`,
+                    sort_order: 0,
+                },
+                {
+                    user_id: legacyUserId,
+                    item_key: `config:${legacyBuild2Id}`,
+                    sort_order: 1,
+                },
+            ])
+
+            // 全テーブルでSQLiteの外部キー整合性違反が無いことを検証
+            expect(sqlite.pragma("foreign_key_check")).toEqual([])
+        } finally {
+            sqlite.close()
+        }
     })
 })

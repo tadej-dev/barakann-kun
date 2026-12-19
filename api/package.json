@@ -8,8 +8,10 @@
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "check:local-auth": "node scripts/check-local-auth-config.mjs",
     "compat:report": "node --experimental-strip-types scripts/compat-report.mjs",
+    "compat:report:update": "node --experimental-strip-types scripts/compat-report.mjs --write",
     "check:production": "node scripts/check-production-config.mjs",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
@@ -28,6 +30,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260729.1",
     "@types/better-sqlite3": "^9.6.0",
+    "@vitest/coverage-v8": "^4.1.12",
     "better-sqlite3": "^13.2.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",

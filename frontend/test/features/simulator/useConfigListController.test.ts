@@ -98,7 +98,23 @@ describe("useConfigListController", () => {
         expect(result.current.isNameValid).toBe(false)
 
         act(() => {
+            result.current.changeDialogName("あ".repeat(MAX_CONFIG_NAME_LENGTH))
+        })
+        expect(result.current.isNameValid).toBe(true)
+
+        act(() => {
             result.current.changeDialogName("あ".repeat(MAX_CONFIG_NAME_LENGTH + 1))
+        })
+        expect(result.current.isNameValid).toBe(false)
+
+        // 絵文字もコードポイント単位で50文字は有効・51文字は無効
+        act(() => {
+            result.current.changeDialogName("🚲".repeat(MAX_CONFIG_NAME_LENGTH))
+        })
+        expect(result.current.isNameValid).toBe(true)
+
+        act(() => {
+            result.current.changeDialogName("🚲".repeat(MAX_CONFIG_NAME_LENGTH + 1))
         })
         expect(result.current.isNameValid).toBe(false)
 
@@ -276,5 +292,97 @@ describe("useConfigListController", () => {
 
         expect(result.current.selectedConfigIds).toEqual([])
         expect(result.current.dialog).toBeNull()
+    })
+
+    // 編集中の構成を削除したときに残存する先頭構成へ切り替わることを検証
+    it("編集中の構成を削除すると残りの先頭構成へ切り替え並び順を更新", async () => {
+        const config1 = createConfig("11111111-1111-4111-8111-111111111111", "構成1") // 編集中かつ削除対象の構成
+        const config2 = createConfig("22222222-2222-4222-8222-222222222222", "構成2") // 切替先になる先頭の残存構成
+        const config3 = createConfig("33333333-3333-4333-8333-333333333333", "構成3") // 2番目の残存構成
+        const removeConfig = vi.fn().mockResolvedValue(undefined) // 構成削除モック
+        const saveConfigOrder = vi.fn().mockResolvedValue(undefined) // 並び順保存モック
+        const onConfigChange = vi.fn() // 編集中構成の切替コールバック
+        const collection = createCollection([config1, config2, config3], {
+            removeConfig,
+            saveConfigOrder,
+        })
+
+        const {result} = renderHook(() =>
+            useConfigListController({
+                collection,
+                activeConfigId: config1.id,
+                selectedParts: {},
+                isConfigLoading: false,
+                onConfigChange,
+                onClearConfig: vi.fn(),
+            }),
+        )
+
+        act(() => {
+            result.current.openDeleteDialog(config1)
+        })
+        await act(async () => {
+            await result.current.submitDialog()
+        })
+
+        expect(removeConfig).toHaveBeenCalledWith(config1)
+        expect(onConfigChange).toHaveBeenCalledWith(config2.id)
+        expect(saveConfigOrder).toHaveBeenCalledWith([
+            `config:${config2.id}`,
+            `config:${config3.id}`,
+        ])
+        expect(result.current.dialog).toBeNull()
+    })
+
+    // 一括削除の途中で失敗したときに未削除分だけを再確認ダイアログと選択状態へ残すことを検証
+    it("一括削除の2件目で失敗すると未削除の構成を再確認ダイアログへ残す", async () => {
+        const config1 = createConfig("11111111-1111-4111-8111-111111111111", "構成1") // 1件目で削除成功する構成
+        const config2 = createConfig("22222222-2222-4222-8222-222222222222", "構成2") // 2件目で削除失敗する構成
+        const config3 = createConfig("33333333-3333-4333-8333-333333333333", "構成3") // 未選択の構成
+        const removeConfig = vi.fn()
+            .mockResolvedValueOnce(undefined)
+            .mockRejectedValueOnce(new Error("削除に失敗しました")) // 2件目だけ失敗する削除モック
+        const saveConfigOrder = vi.fn().mockResolvedValue(undefined) // 並び順保存モック
+        const onConfigChange = vi.fn() // 編集中構成の切替コールバック
+        const collection = createCollection([config1, config2, config3], {
+            removeConfig,
+            saveConfigOrder,
+        })
+
+        const {result} = renderHook(() =>
+            useConfigListController({
+                collection,
+                activeConfigId: config3.id,
+                selectedParts: {},
+                isConfigLoading: false,
+                onConfigChange,
+                onClearConfig: vi.fn(),
+            }),
+        )
+
+        act(() => {
+            result.current.toggleConfigSelection(config1.id, true)
+            result.current.toggleConfigSelection(config2.id, true)
+        })
+        act(() => {
+            result.current.openDeleteSelectedDialog()
+        })
+        await act(async () => {
+            await result.current.submitDialog()
+        })
+
+        expect(removeConfig).toHaveBeenCalledTimes(2)
+        expect(removeConfig).toHaveBeenNthCalledWith(1, config1)
+        expect(removeConfig).toHaveBeenNthCalledWith(2, config2)
+        expect(result.current.dialog).toEqual({
+            type: "delete-many",
+            configs: [config2],
+        })
+        expect(result.current.selectedConfigIds).toEqual([config2.id])
+        expect(saveConfigOrder).toHaveBeenCalledWith([
+            `config:${config2.id}`,
+            `config:${config3.id}`,
+        ])
+        expect(onConfigChange).not.toHaveBeenCalled()
     })
 })

@@ -2,7 +2,7 @@ import {useRef, useState} from "react"
 
 import type {SavedBuild} from "@/api/savedBuilds"
 import {toSavedBuildParts} from "@/features/saved-builds/savedBuildMapper"
-import {configItemKey} from "@/features/saved-builds/configRules"
+import {configItemKey, normalizeBuildName} from "@/features/saved-builds/configRules"
 import type {ConfigCollection} from "@/features/simulator/useConfigCollection"
 import type {
     ConfigId,
@@ -196,9 +196,8 @@ export function useConfigListController({
     const dialogName = dialog?.type === "create" || dialog?.type === "rename"
         ? dialog.name
         : ""
-    // 前後の空白を除いて1〜50文字に収まっているか
-    const isNameValid = dialogName.trim().length > 0 &&
-        dialogName.trim().length <= MAX_CONFIG_NAME_LENGTH
+    // 前後の空白を除いて1〜50文字に収まっているか（絵文字も1文字で数える）
+    const isNameValid = normalizeBuildName(dialogName) !== null
 
     // ダイアログの表示内容
     function getDialogContent(): ConfigDialogContent | null {

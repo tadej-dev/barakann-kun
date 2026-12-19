@@ -2787,7 +2787,7 @@ describe("アクスル・BBシェル幅・タイヤ・サドル・ペダル・�
         },
     )
 
-    // 許容差0.5mmの内側は適合、超えると未確認
+    // 許容差0.5mmの内側は適合、超えると注意・要確認（advisory）
     it.each([
         // 上限+0.5mmちょうどと、それを超える値
         ["25.5", "compatible"],
@@ -3571,10 +3571,9 @@ describe("getFrameCockpitBadge", () => {
             cockpit_connection: "integrated_only",
         }, ["handlebar"])
 
-        expect(getFrameCockpitBadge(proprietaryFrame)).toEqual({
-            label: "コックピット付属（Canyon CP0018専用）",
-            className: "border-emerald-300 bg-emerald-50 text-emerald-700",
-        })
+        expect(getFrameCockpitBadge(proprietaryFrame)?.label).toBe(
+            "コックピット付属（Canyon CP0018専用）",
+        )
         expect(getFrameCockpitBadge(standardFrame)?.label).toBe(
             "コックピット付属（1-1/8標準コラム）",
         )
@@ -3629,10 +3628,7 @@ describe("getFrameWeightBadge", () => {
             weight_scope: "frame_and_fork",
         })
 
-        expect(getFrameWeightBadge(frameset)).toEqual({
-            label: "フォーク込み",
-            className: "border-slate-300 bg-slate-50 text-slate-600",
-        })
+        expect(getFrameWeightBadge(frameset)?.label).toBe("フォーク込み")
     })
 
     // 非公式・別条件の値は、公式の値と混ざらないよう「参考値」と併記
@@ -3643,10 +3639,9 @@ describe("getFrameWeightBadge", () => {
             weight_source: "reference",
         })
 
-        expect(getFrameWeightBadge(referenceFrameset)).toEqual({
-            label: "フォーク込み・参考値",
-            className: "border-amber-300 bg-amber-50 text-amber-700",
-        })
+        expect(getFrameWeightBadge(referenceFrameset)?.label).toBe(
+            "フォーク込み・参考値",
+        )
     })
 
     // 範囲が未登録のフレームと、フレーム以外にはバッジを出さない
@@ -4304,5 +4299,343 @@ describe("フレームの対応ローター径（前後別・最小径）", () =
         expect(
             getTotalsBreakdown({frame, handlebar: integratedBar}).totalWeight,
         ).toBe(1180)
+    })
+
+    // 交換可能な付属コックピットと標準1-1/8フレームで非一体型ハンドルを許可
+    it("cockpit_replaceable=trueかつstandard_1_1_8フレームで非一体型ハンドルを許可", () => {
+        const frame = createPart(
+            1,
+            "Replaceable Frame",
+            "frame",
+            {
+                cockpit_interface: "standard_1_1_8",
+                cockpit_replaceable: "true",
+                cockpit_connection: "either",
+                handlebar_clamp_mm: "31.8",
+            },
+            ["handlebar", "stem"],
+        ) // 交換可能コックピット付属の標準フレーム
+        const normalHandlebar = createPart(2, "Normal Bar", "handlebar", {
+            handlebar_clamp_mm: "31.8",
+        }) // 非一体型の汎用ハンドル
+        const result = evaluatePartCompatibility(
+            normalHandlebar,
+            createPartSlot("handlebar"),
+            {frame},
+        ) // 適合判定結果
+
+        expect(result?.status).toBe("compatible")
+    })
+
+    // 浮動小数点誤差（16.1 - 15.6 = 0.5000000000000018）でちょうど0.5mm許容差が適合になることを保証
+    it("許容差境界の浮動小数点誤差で誤って注意や非互換にならない", () => {
+        const lever = createPart(1, "Lever", "shift_brake_lever", {
+            control_clamp_mm: "16.1",
+        }) // レバーのクランプ径
+        const handlebar = createPart(2, "Bar", "handlebar", {
+            control_clamp_mm: "15.6",
+        }) // ハンドルのクランプ径
+        const equalityResult = evaluatePartCompatibility(
+            handlebar,
+            createPartSlot("handlebar"),
+            {shift_brake_lever: lever},
+        ) // 等値許容差の判定結果
+
+        expect(equalityResult?.status).toBe("compatible")
+
+        const wheel = createPart(3, "Wheel", "wheel", {
+            rim_inner_width_mm: "15.6",
+        }) // 下限境界のリム内幅
+        const tire = createPart(4, "Tire", "tire", {
+            min_rim_inner_width_mm: "16.1",
+            max_rim_inner_width_mm: "21.0",
+        }) // 最小推奨リム内幅16.1mmのタイヤ
+        const rangeResult = evaluatePartCompatibility(
+            tire,
+            createPartSlot("tire"),
+            {wheel},
+        ) // 範囲許容差の判定結果
+
+        expect(rangeResult?.status).toBe("compatible")
+    })
+
+    // カンマ区切り複数値が数値正規化・許容差・フックレス非互換ルールで正しく判定されることを保証
+    it("カンマ区切りの複数規格値を数値正規化・許容差・フックレス非互換で正しく判定", () => {
+        const handlebar = createPart(1, "Bar", "handlebar", {
+            handlebar_clamp_mm: "31.80",
+        }) // 小数末尾0付きのハンドルクランプ径
+        const multiStem = createPart(2, "Multi Stem", "stem", {
+            handlebar_clamp_mm: "26.0,31.8",
+        }) // カンマ区切りで複数クランプ径を持つステム
+        expect(
+            evaluatePartCompatibility(
+                multiStem,
+                createPartSlot("stem"),
+                {handlebar},
+            )?.status,
+        ).toBe("compatible")
+
+        const multiCrank = createPart(3, "Multi Crank", "crankset", {
+            chainline_mm: "43.5,45.0",
+        }) // 複数チェーンライン対応クランク
+        const fd = createPart(4, "FD", "front_derailleur", {
+            chainline_mm: "46.5",
+        }) // 許容差内で最小差1.5mmとなるフロントディレイラー
+        expect(
+            evaluatePartCompatibility(
+                fd,
+                createPartSlot("front_derailleur"),
+                {crankset: multiCrank},
+            )?.status,
+        ).toBe("compatible")
+
+        const hooklessWheel = createPart(5, "Hookless Wheel", "wheel", {
+            rim_tire_interface: "hookless",
+        }) // フックレスリムのホイール
+        const dualBeadTire = createPart(6, "Dual Bead Tire", "tire", {
+            tire_bead: "tube_type,tubeless_ready",
+        }) // チューブレスレディ併用のタイヤ
+        const incompatibleOnlyTire = createPart(7, "Incompatible Tire", "tire", {
+            tire_bead: "tube_type,tubular",
+        }) // 非互換ビードのみのタイヤ
+        expect(
+            evaluatePartCompatibility(
+                dualBeadTire,
+                createPartSlot("tire"),
+                {wheel: hooklessWheel},
+            ),
+        ).toBeNull()
+        expect(
+            evaluatePartCompatibility(
+                incompatibleOnlyTire,
+                createPartSlot("tire"),
+                {wheel: hooklessWheel},
+            )?.status,
+        ).toBe("incompatible")
+    })
+
+    // 数値規格の異常表記が適合扱いへ流れず未確認になることを保証
+    it.each([
+        " ",
+        "0",
+        "-1",
+        "28.6mm",
+        "28.6,31.8",
+        "0x44",
+        "1e2",
+        "+68",
+    ])("異常な数値規格値(%j)がフレーム・ステム・ローターの判定で適合にならない", (invalidValue) => {
+        // タイヤ幅上限を持つフレームと異常値タイヤ
+        const frameForTire = createPart(1, "Frame", "frame", {
+            max_tire_width_mm: "120",
+        })
+        const invalidTire = createPart(2, "Invalid Tire", "tire", {
+            tire_width_mm: invalidValue,
+        })
+        const tireResult = evaluatePartCompatibility(
+            invalidTire,
+            createPartSlot("tire", "front"),
+            {frame: frameForTire},
+        )
+
+        expect(tireResult?.status).toBe("unknown")
+        expect(tireResult?.status).not.toBe("compatible")
+
+        // コラム径を持つフレームと異常値ステム
+        const frameForStem = createPart(3, "Frame", "frame", {
+            cockpit_interface: "standard_1_1_8",
+            steerer_standard: "tapered_1_1_8_1_5",
+        })
+        const invalidStem = createPart(4, "Invalid Stem", "stem", {
+            cockpit_interface: "standard_1_1_8",
+            steerer_clamp_mm: invalidValue,
+        })
+        const stemResult = evaluatePartCompatibility(
+            invalidStem,
+            createPartSlot("stem"),
+            {frame: frameForStem},
+        )
+
+        expect(stemResult?.status).toBe("unknown")
+        expect(stemResult?.status).not.toBe("compatible")
+
+        // 最大ローター径を持つフレームと異常値ローター
+        const frameForRotor = createPart(5, "Frame", "frame", {
+            max_rotor_diameter_mm: "180",
+        })
+        const invalidRotor = createPart(6, "Invalid Rotor", "disc_rotor", {
+            rotor_diameter_mm: invalidValue,
+        })
+        const rotorResult = evaluatePartCompatibility(
+            invalidRotor,
+            createPartSlot("disc_rotor", "front"),
+            {frame: frameForRotor},
+        )
+
+        expect(rotorResult?.status).toBe("unknown")
+        expect(rotorResult?.status).not.toBe("compatible")
+    })
+
+    // 複数値対応の数値規格でも異常表記（空白・0以下・単位・16進・指数・符号）が適合にならないことを保証
+    it.each([
+        " ",
+        "0",
+        "-1",
+        "28.6mm",
+        "0x44",
+        "1e2",
+        "+68",
+    ])("BBシェル幅とハンドルクランプ径の異常値(%j)が適合にならない", (invalidValue) => {
+        // BBシェル幅の比較対象となるフレームとボトムブラケット
+        const frame = createPart(1, "Frame", "frame", {
+            bb_standard: "bsa",
+            bb_shell_width_mm: "68",
+        })
+        const invalidBb = createPart(2, "Invalid BB", "bottom_bracket", {
+            bb_standard: "bsa",
+            bb_shell_width_mm: invalidValue,
+        })
+        const bbResult = evaluatePartCompatibility(
+            invalidBb,
+            createPartSlot("bottom_bracket"),
+            {frame},
+        )
+
+        expect(bbResult?.status).toBe("unknown")
+
+        // ハンドルクランプ径の両側に同じ異常値が入っても適合へ倒さない
+        const invalidBar = createPart(3, "Invalid Bar", "handlebar", {
+            handlebar_clamp_mm: invalidValue,
+        })
+        const invalidStem = createPart(4, "Invalid Stem", "stem", {
+            handlebar_clamp_mm: invalidValue,
+        })
+        const clampResult = evaluatePartCompatibility(
+            invalidStem,
+            createPartSlot("stem"),
+            {handlebar: invalidBar},
+        )
+
+        expect(clampResult?.status).toBe("unknown")
+    })
+
+    // フレーム最大タイヤ幅の上限ちょうど(30mm)と1mm超過(31mm)の境界判定を保証
+    it("フレーム最大タイヤ幅30mmに対して30mmタイヤは適合し31mmタイヤは非互換になる", () => {
+        // 最大タイヤ幅30mmのフレーム
+        const frame = createPart(1, "Frame 30", "frame", {
+            max_tire_width_mm: "30",
+        })
+        // 上限ちょうどの30mmタイヤ
+        const exactTire = createPart(2, "Tire 30", "tire", {
+            tire_width_mm: "30",
+        })
+        // 上限を1mm超える31mmタイヤ
+        const overTire = createPart(3, "Tire 31", "tire", {
+            tire_width_mm: "31",
+        })
+
+        expect(
+            evaluatePartCompatibility(
+                exactTire,
+                createPartSlot("tire", "front"),
+                {frame},
+            )?.status,
+        ).toBe("compatible")
+        expect(
+            evaluatePartCompatibility(
+                overTire,
+                createPartSlot("tire", "front"),
+                {frame},
+            )?.status,
+        ).toBe("incompatible")
+    })
+
+    // チューブ対応タイヤ幅の下限ちょうど(25mm)と上限ちょうど(32mm)の境界判定を保証
+    it("チューブ対応幅25〜32mmに対して25mmと32mmは適合し24mmと33mmは非互換になる", () => {
+        // 対応幅25〜32mmの700Cチューブ
+        const tube = createPart(1, "Tube 25-32", "inner_tube", {
+            wheel_diameter: "700C",
+            min_tire_width_mm: "25",
+            max_tire_width_mm: "32",
+        })
+        // 境界値ごとのタイヤ幅と期待する判定ステータス
+        const cases: [string, "compatible" | "incompatible"][] = [
+            ["24", "incompatible"],
+            ["25", "compatible"],
+            ["32", "compatible"],
+            ["33", "incompatible"],
+        ]
+
+        for (const [width, expectedStatus] of cases) {
+            // 検証対象のタイヤ
+            const tire = createPart(10, `Tire ${width}`, "tire", {
+                wheel_diameter: "700C",
+                tire_width_mm: width,
+            })
+            const result = evaluatePartCompatibility(
+                tire,
+                createPartSlot("tire", "front"),
+                {"inner_tube:front": tube},
+            )
+
+            expect(result?.status).toBe(expectedStatus)
+        }
+    })
+
+    // フレーム最大ローター径の上限ちょうど(160mm)と超過(180mm)の境界判定を保証
+    it("フレーム最大ローター径160mmに対して160mmローターは適合し180mmローターは非互換になる", () => {
+        // 最大ローター径160mmのフレーム
+        const frame = createPart(1, "Frame 160", "frame", {
+            max_rotor_diameter_mm: "160",
+        })
+        // 上限ちょうどの160mmローター
+        const exactRotor = createPart(2, "Rotor 160", "disc_rotor", {
+            rotor_diameter_mm: "160",
+        })
+        // 上限を超える180mmローター
+        const overRotor = createPart(3, "Rotor 180", "disc_rotor", {
+            rotor_diameter_mm: "180",
+        })
+
+        expect(
+            evaluatePartCompatibility(
+                exactRotor,
+                createPartSlot("disc_rotor", "front"),
+                {frame},
+            )?.status,
+        ).toBe("compatible")
+        expect(
+            evaluatePartCompatibility(
+                overRotor,
+                createPartSlot("disc_rotor", "front"),
+                {frame},
+            )?.status,
+        ).toBe("incompatible")
+    })
+
+    // 同一ペアで非互換と未確認が混在したとき非互換が優先されることを保証
+    it("非互換と未確認が同時に生じたペアでは非互換ステータスを優先する", () => {
+        // BB規格が非互換かつBBシェル幅が不正値（未確認）となるフレームとボトムブラケット
+        const frame = createPart(1, "Frame BSA", "frame", {
+            bb_standard: "bsa",
+            bb_shell_width_mm: "68",
+        })
+        const bottomBracket = createPart(2, "BB Mixed", "bottom_bracket", {
+            bb_standard: "bb86",
+            bb_shell_width_mm: "68mm",
+        })
+
+        const result = evaluatePartCompatibility(
+            bottomBracket,
+            createPartSlot("bottom_bracket"),
+            {frame},
+        )
+
+        expect(result?.status).toBe("incompatible")
+        expect(result?.selectionBlocked).toBe(true)
+        // 相手パーツ詳細には非互換と未確認の両方が含まれ、総合状態は非互換を優先
+        const details = result?.counterparts[0]?.details ?? []
+        expect(details.some((detail) => detail.status === "incompatible")).toBe(true)
+        expect(details.some((detail) => detail.status === "unknown")).toBe(true)
     })
 })

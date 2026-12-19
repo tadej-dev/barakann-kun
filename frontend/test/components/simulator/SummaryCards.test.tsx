@@ -62,7 +62,7 @@ describe("SummaryCards", () => {
             />,
         )
 
-        expect(screen.getByText("通勤用")).toBeTruthy()
+        screen.getByText("通勤用")
     })
 
     // カード自体をボタンにせず、並べ替えはカード内のボタンだけで受ける
@@ -82,11 +82,9 @@ describe("SummaryCards", () => {
         expect(item.getAttribute("role")).toBeNull()
         expect(item.hasAttribute("tabindex")).toBe(false)
         expect(within(item).getAllByRole("button")).toHaveLength(1)
-        expect(
-            within(item).getByRole("button", {
-                name: "選択中の構成カードを移動",
-            }),
-        ).toBeTruthy()
+        within(item).getByRole("button", {
+            name: "選択中の構成カードを移動",
+        })
     })
 
     // 合計金額のⓘから内訳ダイアログを開ける
@@ -110,8 +108,8 @@ describe("SummaryCards", () => {
         expect(infoButton.getAttribute("aria-haspopup")).toBe("dialog")
         fireEvent.click(infoButton)
 
-        expect(screen.getByText("合計金額の内訳")).toBeTruthy()
-        expect(screen.getByText("パーツ本体")).toBeTruthy()
+        screen.getByText("合計金額の内訳")
+        screen.getByText("パーツ本体")
     })
 
     // 負の重量が渡されても未計測表示となりバー幅が負値にならないことを確認
@@ -143,7 +141,7 @@ describe("SummaryCards", () => {
             />,
         )
 
-        expect(screen.getByText("未計測")).toBeTruthy()
+        screen.getByText("未計測")
         expect(screen.queryByText(/UCI 6\.8kg未満/)).toBeNull()
         const barTrack = screen.getByTitle("赤線はUCI最低重量規定 6.8kg")
         const barFill = barTrack.firstElementChild as HTMLElement | null
@@ -168,4 +166,42 @@ describe("SummaryCards", () => {
         })
     })
 
+    // UCI最低重量・レース帯・重量バー上限の境界値表示を検証
+    it("UCI重量ステータスと重量バー幅の境界値を正しく表示する", () => {
+        // 境界値ごとの期待ラベルとバー幅
+        const cases = [
+            {weight: 0, label: "未計測", barPercent: 0},
+            {weight: 6799, label: "UCI 6.8kg未満 (-1g)", barPercent: 67.99},
+            {weight: 6800, label: "軽量レース圏内", barPercent: 68},
+            {weight: 7300, label: "軽量レース圏内", barPercent: 73},
+            {weight: 7301, label: "オールラウンド重量", barPercent: 73.01},
+            {weight: 10000, label: "オールラウンド重量", barPercent: 100},
+            {weight: 10001, label: "オールラウンド重量", barPercent: 100},
+        ]
+
+        const {rerender} = render(
+            <SummaryCards
+                totalsBreakdown={createBreakdown({totalWeight: 0})}
+                activeConfigName="境界確認"
+            />,
+        )
+
+        for (const item of cases) {
+            rerender(
+                <SummaryCards
+                    totalsBreakdown={createBreakdown({totalWeight: item.weight})}
+                    activeConfigName="境界確認"
+                />,
+            )
+
+            screen.getByText(item.label)
+            const barTrack = screen.getByTitle("赤線はUCI最低重量規定 6.8kg")
+            const barFill = barTrack.firstElementChild as HTMLElement | null
+            expect(barFill?.style.width.endsWith("%")).toBe(true)
+            expect(Number.parseFloat(barFill?.style.width ?? "")).toBeCloseTo(
+                item.barPercent,
+                5,
+            )
+        }
+    })
 })

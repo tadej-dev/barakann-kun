@@ -316,4 +316,118 @@ describe("useLogoutWithSave", () => {
         expect(logoutMock).not.toHaveBeenCalled()
         expect(result.current.status).toBe("idle")
     })
+
+    // 自動保存の確定応答が3秒間返らない場合にタイムアウト失敗となることを検証
+    it("自動保存の確定が3秒応答しない場合は保存失敗になりログアウトしない", async () => {
+        vi.useFakeTimers()
+
+        try {
+            stubFetch()
+            const controller = new AbortController() // afterEachで解除するための制御子
+            flushListenerControllers.push(controller)
+            window.addEventListener(
+                AUTH_LOGOUT_FLUSH_EVENT,
+                (event: Event) => {
+                    // 応答を返さずに処理中状態のまま待機させる
+                    const detail = (event as CustomEvent<LogoutFlushDetail>).detail
+
+                    detail.handled = true
+                },
+                {once: true, signal: controller.signal},
+            )
+
+            const {result} = renderHook(() => useLogoutWithSave())
+
+            act(() => {
+                void result.current.saveAndLogout()
+            })
+
+            // 2999ms経過時点ではまだ保存中のまま待機
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(2999)
+            })
+            expect(result.current.status).toBe("saving")
+
+            // 3000ms到達でタイムアウト失敗へ遷移しログアウトしない
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(1)
+            })
+            expect(result.current.status).toBe("failed")
+            expect(result.current.failureKind).toBe("save")
+            expect(result.current.errorMessage).toContain("自動保存を確定できませんでした")
+            expect(logoutMock).not.toHaveBeenCalled()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    // ログアウト保存時にサーバーの構成並び順スナップショットをローカルへ保存することを検証
+    it("ログアウト保存時に構成の並び順スナップショットをローカルへ保存", async () => {
+        vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+            // 取得先のURL
+            const url = String(input)
+
+            // 構成表示順の取得では逆順の並び順を返す
+            if (url.includes("/api/config-order")) {
+                return new Response(
+                    JSON.stringify({items: ["config:c2", "config:c1"]}),
+                    {
+                        status: 200,
+                        headers: {"content-type": "application/json"},
+                    },
+                )
+            }
+
+            // 構成一覧の取得では2件の構成を返す
+            if (url.includes("/api/builds")) {
+                return new Response(
+                    JSON.stringify([
+                        {
+                            id: "c1",
+                            name: "構成1",
+                            version: 1,
+                            createdAt: "2026-01-01T00:00:00.000Z",
+                            updatedAt: "2026-01-01T00:00:00.000Z",
+                            parts: [],
+                        },
+                        {
+                            id: "c2",
+                            name: "構成2",
+                            version: 1,
+                            createdAt: "2026-01-02T00:00:00.000Z",
+                            updatedAt: "2026-01-02T00:00:00.000Z",
+                            parts: [],
+                        },
+                    ]),
+                    {
+                        status: 200,
+                        headers: {"content-type": "application/json"},
+                    },
+                )
+            }
+
+            return new Response(JSON.stringify([]), {
+                status: 200,
+                headers: {"content-type": "application/json"},
+            })
+        }))
+        respondToFlush(true)
+
+        const {result} = renderHook(() => useLogoutWithSave())
+
+        act(() => {
+            void result.current.saveAndLogout()
+        })
+
+        await waitFor(() => {
+            expect(result.current.status).toBe("succeeded")
+        })
+
+        // ローカルへ保存された構成一覧と並び順
+        const savedCollection = loadLocalConfigCollection()
+
+        expect(savedCollection.order).toEqual(["config:c2", "config:c1"])
+        expect(savedCollection.configs.map((config) => config.id)).toEqual(["c1", "c2"])
+        expect(loadLocalOrigin()).toBe("user-1")
+    })
 })

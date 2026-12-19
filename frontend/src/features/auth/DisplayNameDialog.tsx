@@ -91,7 +91,6 @@ export function DisplayNameDialog({
                     <Input
                         autoFocus
                         value={name}
-                        maxLength={MAX_DISPLAY_NAME_LENGTH}
                         aria-invalid={!isValid}
                         onChange={(event) => setName(event.target.value)}
                         onKeyDown={(event) => {

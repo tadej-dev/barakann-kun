@@ -180,4 +180,143 @@ describe("diagnoseBuild", () => {
         // 同じ組み合わせを二重に数えない
         expect(diagnosis.incompatibleCount).toBe(1)
     })
+
+    // 診断ステータスのディシジョンテーブル（empty・needs_review・incomplete・compatible）を保証
+    describe("診断ステータスの4状態判定", () => {
+        // 選択数が0件のときにemptyを返すことを保証
+        it("パーツ未選択の構成はemptyになる", () => {
+            // 空構成の診断結果
+            const diagnosis = diagnoseBuild({}, [])
+
+            expect(diagnosis.status).toBe("empty")
+            expect(diagnosis.selectedCount).toBe(0)
+        })
+
+        // 非互換または未確認を含む構成でneeds_reviewを返すことを保証
+        it.each([
+            [
+                "非互換あり",
+                {
+                    wheel: part(1, "wheel", {wheel_diameter: "700C"}),
+                    "tire:front": part(2, "tire", {
+                        wheel_diameter: "650B",
+                        tire_width_mm: "28",
+                    }),
+                },
+            ],
+            [
+                "未確認あり",
+                {
+                    frame: part(1, "frame", {
+                        bb_standard: "bsa",
+                        bb_shell_width_mm: "68",
+                    }),
+                    bottom_bracket: part(2, "bottom_bracket", {
+                        bb_standard: "bsa",
+                        bb_shell_width_mm: "68mm",
+                    }),
+                },
+            ],
+        ])("%sの構成はneeds_reviewになる", (_, selectedParts) => {
+            // 問題を含む構成の診断結果
+            const diagnosis = diagnoseBuild(selectedParts, [])
+
+            expect(diagnosis.status).toBe("needs_review")
+            expect(diagnosis.incompatibleCount + diagnosis.unknownCount).toBeGreaterThan(0)
+        })
+
+        // 選択済みパーツに問題がなく必須枠だけ不足している構成でincompleteを返すことを保証
+        it("規格問題がなく必須枠が不足している構成はincompleteになる", () => {
+            // 単独選択で規格問題がないフレーム構成
+            const selectedParts: SelectedParts = {
+                frame: part(1, "frame", {
+                    wheel_diameter: "700C",
+                    max_tire_width_mm: "32",
+                }),
+            }
+            // 構成診断の結果
+            const diagnosis = diagnoseBuild(selectedParts, [])
+
+            expect(diagnosis.status).toBe("incomplete")
+            expect(diagnosis.incompatibleCount).toBe(0)
+            expect(diagnosis.unknownCount).toBe(0)
+            expect(diagnosis.missingCount).toBeGreaterThan(0)
+        })
+
+        // 必須枠がすべてそろい規格問題がない構成でcompatibleを返すことを保証
+        it("必須枠をすべて満たし規格問題がない構成はcompatibleになる", () => {
+            // 全必須枠と適合規格を備えた完成構成
+            const selectedParts: SelectedParts = {
+                frame: part(1, "frame", {
+                    wheel_diameter: "700C",
+                    front_axle: "12x100",
+                    rear_axle: "12x142",
+                    brake_mount: "flat_mount",
+                    max_tire_width_mm: "32",
+                    seatpost_diameter_mm: "27.2",
+                    cockpit_interface: "standard_1_1_8",
+                    steerer_standard: "tapered_1_1_8_1_5",
+                }),
+                wheel: part(2, "wheel", {
+                    wheel_diameter: "700C",
+                    front_axle: "12x100",
+                    rear_axle: "12x142",
+                    freehub_body: "shimano_12s",
+                }),
+                "tire:front": part(3, "tire", {
+                    wheel_diameter: "700C",
+                    tire_width_mm: "28",
+                }),
+                "tire:rear": part(4, "tire", {
+                    wheel_diameter: "700C",
+                    tire_width_mm: "28",
+                }),
+                handlebar: part(5, "handlebar", {
+                    handlebar_clamp_mm: "31.8",
+                }),
+                stem: part(6, "stem", {
+                    cockpit_interface: "standard_1_1_8",
+                    steerer_clamp_mm: "28.6",
+                    handlebar_clamp_mm: "31.8",
+                }),
+                bar_tape: part(7, "bar_tape"),
+                seatpost: part(8, "seatpost", {
+                    seatpost_diameter_mm: "27.2",
+                    saddle_rail: "round_7mm",
+                }),
+                saddle: part(9, "saddle", {
+                    saddle_rail: "round_7mm",
+                }),
+                pedal: part(10, "pedal"),
+                groupset: {
+                    ...part(11, "groupset", {
+                        brake_mount: "flat_mount",
+                        freehub_body: "shimano_12s",
+                        drivetrain_speed: "12",
+                        shift_system: "electronic",
+                        chainring_count: "2",
+                    }),
+                    blockedCategoryKeys: [
+                        "shift_brake_lever",
+                        "front_derailleur",
+                        "rear_derailleur",
+                        "crankset",
+                        "cassette",
+                        "chain",
+                        "bottom_bracket",
+                        "brake_caliper",
+                        "brake_pad",
+                        "disc_rotor",
+                    ],
+                },
+            }
+            // 完成構成の診断結果
+            const diagnosis = diagnoseBuild(selectedParts, [])
+
+            expect(diagnosis.status).toBe("compatible")
+            expect(diagnosis.missingCount).toBe(0)
+            expect(diagnosis.unknownCount).toBe(0)
+            expect(diagnosis.incompatibleCount).toBe(0)
+        })
+    })
 })

@@ -1,6 +1,7 @@
-import type { Locator, Page } from "@playwright/test"
+import type { Page } from "@playwright/test"
 
-import type { ConfigList } from "../fixtures/pages/ConfigList"
+import { deleteE2eSessions } from "../fixtures/database"
+import { openConfigSidebar } from "../fixtures/server"
 import { resetBrowserState } from "../fixtures/storage"
 import { expect, test } from "../fixtures/test"
 
@@ -70,26 +71,6 @@ async function seedConfigs(
     })
 }
 
-// スマホ幅でサイドバーを開くためのシミュレーター描画待ち
-async function openConfigSidebar(
-    page: Page,
-    configList: ConfigList,
-): Promise<void> {
-    // カテゴリー取得後のシミュレーター描画待ち
-    await expect(page.getByText("選択中の構成", { exact: true })).toBeVisible()
-    // スマホ幅のときだけ開くボタンを押す
-    await configList.openIfMobile()
-    // 構成一覧の読み込み完了を、構成数バッジの表示で待つ
-    await expect(configList.countBadge).toHaveText(/^\d+ \/ 20$/)
-}
-
-// 上部の選択中構成カード
-function activeConfigCard(page: Page): Locator {
-    return page.locator('[data-slot="frame-panel"]').filter({
-        has: page.getByText("選択中の構成", { exact: true }),
-    })
-}
-
 // エラー表示・入力検証・通信失敗からの復旧導線を確認
 test.describe("構成のエラー表示", () => {
     // ブラウザ保存の失敗が自動保存のエラーとして表示されることを保証
@@ -105,14 +86,10 @@ test.describe("構成のエラー表示", () => {
         await simulatorPage.goto()
 
         // 上部カードの構成名による構成読み込み完了の判定
-        await expect(
-            activeConfigCard(page).getByText("構成1", { exact: true }),
-        ).toBeVisible()
+        await expect(simulatorPage.activeConfigHeading).toHaveText("構成1")
 
         // フレーム候補の先頭選択による自動保存の発生
-        const firstCandidate = simulatorPage.candidatePartsTable
-            .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
-            .first()
+        const firstCandidate = simulatorPage.candidatePartButtons.first()
         await expect(firstCandidate).toBeVisible()
         await firstCandidate.focus()
         await page.keyboard.press("Enter")
@@ -134,7 +111,7 @@ test.describe("構成のエラー表示", () => {
     }) => {
         await resetBrowserState(page)
         await simulatorPage.goto()
-        await openConfigSidebar(page, configList)
+        await openConfigSidebar(configList)
         await configList.addButton.click()
 
         // 追加ダイアログの入力欄・確定ボタン
@@ -229,5 +206,41 @@ test.describe("構成のエラー表示", () => {
         await expect(page.getByRole("alert").first()).toContainText(
             "ログインが必要です",
         )
+    })
+
+    // D1からセッション行が消えた実失効時に、401モックなしで未ログイン状態へ遷移することを保証
+    test("DBのセッションが失効するとリロード後に未ログイン状態へ戻る", async ({
+        page,
+        auth,
+        header,
+        simulatorPage,
+    }) => {
+        await resetBrowserState(page)
+        await simulatorPage.goto()
+        await auth.login()
+        await expect(header.accountMenuButton).toBeVisible()
+
+        // E2E用D1からセッション行を直接削除して実環境のセッション失効を再現
+        deleteE2eSessions()
+
+        // リロード時の実セッションAPI応答を捕捉して正規化レスポンスを確認
+        const sessionResponsePromise = page.waitForResponse((response) =>
+            new URL(response.url()).pathname === "/api/auth/session" &&
+            response.request().method() === "GET")
+        await page.reload()
+        const sessionResponse = await sessionResponsePromise
+
+        // 実APIは未認証を401ではなく200のauthenticated:falseとして返す
+        expect(sessionResponse.status()).toBe(200)
+        expect(await sessionResponse.json()).toEqual({
+            authenticated: false,
+            user: null,
+        })
+
+        // 未ログインのゲスト状態へ正常に移行し、ログイン導線が表示される
+        await expect(header.loginButton).toBeVisible()
+        await expect(header.accountMenuButton).toBeHidden()
+        await expect(simulatorPage.activeConfigCard).toBeVisible()
+        await expect(page.getByRole("alert")).toHaveCount(0)
     })
 })

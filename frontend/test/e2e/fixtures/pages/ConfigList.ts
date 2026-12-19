@@ -35,4 +35,32 @@ export class ConfigList {
     savedBuildButton(name: string): Locator {
         return this.root.getByRole("button", { name: `${name}を選択` })
     }
+
+    // 名前から一括削除の選択チェックボックスを取得
+    bulkDeleteCheckbox(name: string): Locator {
+        return this.root.getByRole("checkbox", {
+            name: `${name}を削除対象に選択`,
+            exact: true,
+        })
+    }
+
+    // 名前から並び替えハンドルを取得
+    reorderHandle(name: string): Locator {
+        return this.root.getByRole("button", {
+            name: `${name}を並び替え`,
+            exact: true,
+        })
+    }
+
+    // 名前から並び替え対象の構成行を取得
+    configItem(name: string): Locator {
+        return this.root
+            .locator("li")
+            .filter({
+                has: this.page.getByRole("button", {
+                    name: `${name}を並び替え`,
+                    exact: true,
+                }),
+            })
+    }
 }

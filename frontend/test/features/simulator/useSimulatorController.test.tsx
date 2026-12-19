@@ -620,4 +620,126 @@ describe("useSimulatorController のlocalStorage復元", () => {
         expect(result.current.loadedConfigIds).toContain("config-b")
     })
 
+    // 保存構成のパーツIDがカタログに存在しない場合は復元せずエラーにする
+    it("保存構成にカタログ未登録のパーツIDがあると読み込みエラーにする", async () => {
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "frame", {wheel_diameter: "700C"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await act(async () => {
+            await result.current.selectConfig({
+                id: "missing-part-config",
+                name: "欠損パーツ構成",
+                version: 1,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+                parts: [
+                    {slotKey: "frame", partId: 1, price: 1000, weight: 200},
+                    {slotKey: "wheel", partId: 999, price: 1000, weight: 200},
+                ],
+            })
+        })
+
+        expect(result.current.savedBuildError).toBe(
+            "「欠損パーツ構成」に含まれるパーツを読み込めませんでした",
+        )
+        expect(result.current.loadedConfigIds).not.toContain("missing-part-config")
+        expect(result.current.selectedParts).toEqual({})
+    })
+
+    // 保存構成のスロットとカタログのカテゴリーが一致しない場合は復元せずエラーにする
+    it("保存構成のパーツカテゴリーがスロットと不一致なら読み込みエラーにする", async () => {
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(10, "wheel", {wheel_diameter: "700C"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await act(async () => {
+            await result.current.selectConfig({
+                id: "mismatched-category-config",
+                name: "カテゴリー不一致構成",
+                version: 1,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+                parts: [
+                    {slotKey: "frame", partId: 10, price: 1000, weight: 200},
+                ],
+            })
+        })
+
+        expect(result.current.savedBuildError).toBe(
+            "「カテゴリー不一致構成」に含まれるパーツを読み込めませんでした",
+        )
+        expect(result.current.loadedConfigIds).not.toContain(
+            "mismatched-category-config",
+        )
+        expect(result.current.selectedParts.frame).toBeUndefined()
+    })
+
+    // localStorage復元にカタログ未登録のパーツIDが含まれる場合は該当枠だけ除外
+    it("localStorage復元でカタログ未登録のパーツIDを除外して残りを復元する", async () => {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            activeConfigId: "config-1",
+            configs: {
+                "config-1": {
+                    frame: 1,
+                    wheel: 999,
+                },
+            },
+        }))
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "frame", {wheel_diameter: "700C"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await waitFor(() => {
+            expect(result.current.selectedParts.frame?.id).toBe(1)
+        })
+
+        expect(Object.keys(result.current.selectedParts)).toEqual(["frame"])
+        expect(result.current.restoreError).toBe("")
+    })
+
+    // localStorage復元にカテゴリー不一致のパーツが含まれる場合は該当枠だけ除外
+    it("localStorage復元でカテゴリー不一致のパーツを除外して残りを復元する", async () => {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            activeConfigId: "config-1",
+            configs: {
+                "config-1": {
+                    frame: 1,
+                    seatpost: 2,
+                },
+            },
+        }))
+        mockedFetchPartsByIds.mockResolvedValue([
+            createPart(1, "frame", {wheel_diameter: "700C"}),
+            createPart(2, "wheel", {wheel_diameter: "700C"}),
+        ])
+
+        const {result} = renderHook(() => useSimulatorController({
+            categories: [],
+            autoSaveEnabled: true,
+        }))
+
+        await waitFor(() => {
+            expect(result.current.selectedParts.frame?.id).toBe(1)
+        })
+
+        expect(Object.keys(result.current.selectedParts)).toEqual(["frame"])
+        expect(result.current.restoreError).toBe("")
+    })
+
 })

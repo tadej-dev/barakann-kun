@@ -607,30 +607,43 @@ function partLabel(part, partId) {
     return `${part.name}(id ${part.id})`;
 }
 
+const STRICT_DECIMAL_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/; // 厳格な10進数形式
+const STRICT_INTEGER_PATTERN = /^-?(?:0|[1-9]\d*)$/; // 厳格な10進整数形式
+
+// 共有コアがカンマ区切り複数値に対応する寸法規格キー
+const MULTI_VALUE_MM_SPEC_KEYS = new Set([
+    "bb_shell_width_mm",
+    "handlebar_clamp_mm",
+    "chainline_mm",
+    "control_clamp_mm",
+]);
+
 // カンマ区切りの値を配列にする(前後の空白を除く)
 function splitValues(value) {
     return value.split(",").map((piece) => piece.trim());
 }
 
-// 数値として読める値か確かめる
+// 厳格な10進数の数値として読める値か確かめる
 function isNumericValue(value) {
-    // 空文字はNumber()で0になるため、数値として扱わない
-    if (value === "") return false;
-    return Number.isFinite(Number(value));
+    return STRICT_DECIMAL_PATTERN.test(value);
 }
 
-// カンマ区切りの各値がすべて数値か確かめる
+// 厳格な10進数の正の数か確かめる
+function isPositiveNumericValue(value) {
+    return isNumericValue(value) && Number(value) > 0;
+}
+
+// カンマ区切りの各値がすべて厳格な10進数か確かめる
 function isNumericList(value) {
     return splitValues(value).every(isNumericValue);
 }
 
-// 整数か確かめる
+// 厳格な10進整数か確かめる
 function isIntegerValue(value) {
-    // 小数点を含む値は整数として扱わない
-    return isNumericValue(value) && Number.isInteger(Number(value));
+    return STRICT_INTEGER_PATTERN.test(value);
 }
 
-// カンマ区切りの各値がすべて整数か確かめる
+// カンマ区切りの各値がすべて厳格な10進整数か確かめる
 function isIntegerList(value) {
     return splitValues(value).every(isIntegerValue);
 }
@@ -647,10 +660,7 @@ function isPositiveIntegerList(value) {
 
 // カンマ区切りの各値がすべて正の数か確かめる
 function isPositiveNumericList(value) {
-    return splitValues(value).every(
-        // 0以下の値は寸法・重量として不正
-        (piece) => isNumericValue(piece) && Number(piece) > 0,
-    );
+    return splitValues(value).every(isPositiveNumericValue);
 }
 
 // カンマ区切りの各値がすべて許可語彙に含まれるか確かめる
@@ -662,12 +672,21 @@ function isVocabularyList(value, allowedValues) {
 function findSpecValueProblem(specification) {
     const value = specification.spec_value;
 
-    // 寸法(mm)の規格は正の数(カンマ区切り可)だけを許可
+    // 寸法(mm)の規格は正の数だけを許可（複数値対応キーのみカンマ区切りを許可）
     if (specification.spec_key.endsWith("_mm")) {
-        // 数値でない寸法は画面の比較や範囲判定に使えない
-        if (!isNumericList(value)) return "数値でない";
+        // BBシェル幅のように複数寸法を持つ規格はカンマ区切りの各要素を検証
+        if (MULTI_VALUE_MM_SPEC_KEYS.has(specification.spec_key)) {
+            // 数値でない寸法は画面の比較や範囲判定に使えない
+            if (!isNumericList(value)) return "数値でない";
+            // 0以下の寸法は実在しない
+            if (!isPositiveNumericList(value)) return "正の数でない";
+            return null;
+        }
+
+        // 単一寸法の規格はカンマ区切りを含め厳格な10進数だけを許可
+        if (!isNumericValue(value)) return "数値でない";
         // 0以下の寸法は実在しない
-        if (!isPositiveNumericList(value)) return "正の数でない";
+        if (!isPositiveNumericValue(value)) return "正の数でない";
         return null;
     }
 
@@ -701,16 +720,15 @@ function findSpecValueProblem(specification) {
         if (!isPositiveIntegerList(value)) return "正の整数でない";
     }
 
-    // 値域から外れた整数
+    // 単一の値域から外れた整数
     if (rule.kind === "integer_range") {
-        // 整数でない値は値域より先に弾く
-        if (!isIntegerList(value)) return "整数でない";
-        // 複数値でもすべて範囲内であることを確かめる
-        for (const piece of splitValues(value)) {
-            // 下限・上限の外にある値は不正
-            if (Number(piece) < rule.min || Number(piece) > rule.max) {
-                return `${rule.min}〜${rule.max}の範囲外`;
-            }
+        // 整数でない値やカンマ区切りは値域より先に弾く
+        if (!isIntegerValue(value)) return "整数でない";
+        const numericValue = Number(value);
+
+        // 下限・上限の外にある値は不正
+        if (numericValue < rule.min || numericValue > rule.max) {
+            return `${rule.min}〜${rule.max}の範囲外`;
         }
     }
 

@@ -553,34 +553,83 @@ function acceptanceValuesMatch(
         .some((value) => acceptedValues.includes(value))
 }
 
-// 数値規格の表記ゆれ（68と68.0）を同じ文字列へそろえる
-// カンマ区切りの複数対応は、各値を正規化してカンマで連結する
-// 数値として読めない値が1つでもあればnullを返し、未確認として扱えるようにする
-function normalizeNumericSpecificationValue(value: string) {
-    // カンマ区切りの各値
-    const parts = value.split(",").map((part) => part.trim()).filter(Boolean)
+// 正の十進数値（整数または小数）を表す正規表現
+const POSITIVE_DECIMAL_PATTERN = /^\d+(?:\.\d+)?$/
 
-    // 空文字は数値として扱えない
-    if (parts.length === 0) {
+// 寸法や歯数などの単一数値規格を正の有限数へ変換（不正表記・0以下はnull）
+function parsePositiveNumericSpecification(value: string | undefined): number | null {
+    // 規格が未登録
+    if (value === undefined) {
         return null
     }
 
-    // 正規化した数値の一覧
-    const normalizedValues: string[] = []
+    // 前後の空白を除いた規格文字列
+    const trimmed = value.trim()
+
+    // 十進の整数・小数以外の表記（単位付き・16進数・指数・符号付き・カンマ区切り・空白のみ）は不正
+    if (!POSITIVE_DECIMAL_PATTERN.test(trimmed)) {
+        return null
+    }
+
+    // 文字列から変換した数値
+    const parsed = Number(trimmed)
+
+    // 0以下または有限数でない値は規格値として無効
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+        return null
+    }
+
+    return parsed
+}
+
+// カンマ区切りの数値規格を正の数値一覧へ変換（空要素や不正値が1つでもあればnull）
+function parsePositiveNumericSpecificationList(
+    value: string | undefined,
+): number[] | null {
+    // 規格が未登録
+    if (value === undefined) {
+        return null
+    }
+
+    // カンマ区切りで分解した各要素
+    const parts = value.split(",").map((part) => part.trim())
+
+    // 要素が無い、または空要素が含まれる
+    if (parts.length === 0 || parts.some((part) => part === "")) {
+        return null
+    }
+
+    // 正の数値へ変換した結果一覧
+    const numbers: number[] = []
 
     for (const part of parts) {
-        // カンマ区切りの1つ分を数値へ変換
-        const numberValue = Number(part)
+        // カンマ区切りの1要素を正の数値へ変換
+        const parsed = parsePositiveNumericSpecification(part)
 
-        // 数値として読めない値が含まれる
-        if (!Number.isFinite(numberValue)) {
+        // 数値として読めない値または0以下が含まれる
+        if (parsed === null) {
             return null
         }
 
-        normalizedValues.push(String(numberValue))
+        numbers.push(parsed)
     }
 
-    return normalizedValues.join(",")
+    return numbers
+}
+
+// 数値規格の表記ゆれ（68と68.0）を同じ文字列へそろえる
+// カンマ区切りの複数対応は、各値を正規化してカンマで連結
+// 数値として読めない値や0以下が1つでもあればnullを返し、未確認として扱えるようにする
+function normalizeNumericSpecificationValue(value: string) {
+    // 正の数値へ変換した値一覧
+    const numbers = parsePositiveNumericSpecificationList(value)
+
+    // 数値として読めない値や0以下が含まれる
+    if (numbers === null) {
+        return null
+    }
+
+    return numbers.map(String).join(",")
 }
 
 // 2つのカテゴリーが指定の組か判定
@@ -658,7 +707,8 @@ function isRoundSteerer(steererStandard: string | undefined) {
 }
 
 // フレームのコラム径と、ステム・一体型ハンドルのクランプ径を比較
-// どちらかの径が分からない場合は判定しない(未確認にもしない)
+// どちらかの径が未登録の場合は判定しない(未確認にもしない)
+// クランプ径が登録済みで不正表記の場合は未確認として扱い、適合へ流さない
 function compareSteererClamp(
     frame: CompatibilityInput,
     connectedPart: CompatibilityInput,
@@ -667,16 +717,21 @@ function compareSteererClamp(
     const frameTopMm = steererStandard ? STEERER_TOP_MM[steererStandard] : undefined
     const clampValue = getSpecification(connectedPart, "steerer_clamp_mm")
 
-    // 径が分からない
-    if (frameTopMm === undefined || !clampValue) {
+    // コラム規格またはクランプ径が未登録
+    if (frameTopMm === undefined || clampValue === undefined) {
         return null
     }
 
-    const clampMm = Number(clampValue)
+    // クランプ径（単一の正の数値として読めなければnull）
+    const clampMm = parsePositiveNumericSpecification(clampValue)
 
-    // クランプ径が数値でない
-    if (!Number.isFinite(clampMm)) {
-        return null
+    // クランプ径が正の単一数値でない（空白・0以下・単位付き・カンマ区切り等）
+    if (clampMm === null) {
+        return {
+            status: "unknown",
+            reasons: ["コラム径が未確認です"],
+            details: [{label: "コラム径", status: "unknown"}],
+        }
     }
 
     return clampMm === frameTopMm
@@ -908,13 +963,20 @@ function compareHandlebarClamp(
         }
     }
 
-    // 数値表記ゆれ（31.8と31.80）を吸収しつつカンマ区切り複数値を比較
-    const firstValues = splitSpecificationValues(firstClamp).map(
-        (value) => normalizeNumericSpecificationValue(value) ?? value,
-    )
-    const secondValues = splitSpecificationValues(secondClamp).map(
-        (value) => normalizeNumericSpecificationValue(value) ?? value,
-    )
+    // 数値表記ゆれ（31.8と31.80）を吸収しつつカンマ区切り複数値を正規化
+    const firstNormalized = normalizeNumericSpecificationValue(firstClamp)
+    const secondNormalized = normalizeNumericSpecificationValue(secondClamp)
+
+    // どちらかのクランプ径が正の数値として読めない
+    if (firstNormalized === null || secondNormalized === null) {
+        return {
+            status: "unknown",
+            reasons: ["ハンドルクランプ径が未確認です"],
+        }
+    }
+
+    const firstValues = splitSpecificationValues(firstNormalized)
+    const secondValues = splitSpecificationValues(secondNormalized)
     // クランプ径が1つでも一致するか
     const matched = firstValues.some((value) => secondValues.includes(value))
 
@@ -1072,9 +1134,15 @@ function compareTireAndTube(
 ): PairCompatibilityResult {
     const tireDiameter = getSpecification(tire, "wheel_diameter")
     const tubeDiameter = getSpecification(tube, "wheel_diameter")
-    const tireWidth = Number(getSpecification(tire, "tire_width_mm"))
-    const minWidth = Number(getSpecification(tube, "min_tire_width_mm"))
-    const maxWidth = Number(getSpecification(tube, "max_tire_width_mm"))
+    const tireWidth = parsePositiveNumericSpecification(
+        getSpecification(tire, "tire_width_mm"),
+    ) // タイヤ幅の正の数値（読めなければnull）
+    const minWidth = parsePositiveNumericSpecification(
+        getSpecification(tube, "min_tire_width_mm"),
+    ) // チューブ対応最小幅の正の数値（読めなければnull）
+    const maxWidth = parsePositiveNumericSpecification(
+        getSpecification(tube, "max_tire_width_mm"),
+    ) // チューブ対応最大幅の正の数値（読めなければnull）
     // タイヤ幅とチューブの対応幅を表示用に整える
     const tireWidthText = getSpecification(tire, "tire_width_mm")
     const tubeRangeText = [getSpecification(tube, "min_tire_width_mm"),
@@ -1088,13 +1156,13 @@ function compareTireAndTube(
         selectedValue: tireIsCandidate ? tubeRangeText : tireWidthText,
     }]
 
-    // サイズ情報が不足している場合は未確認にする
+    // サイズ情報が不足または不正な場合は未確認にする
     if (
         !tireDiameter ||
         !tubeDiameter ||
-        !Number.isFinite(tireWidth) ||
-        !Number.isFinite(minWidth) ||
-        !Number.isFinite(maxWidth)
+        tireWidth === null ||
+        minWidth === null ||
+        maxWidth === null
     ) {
         // 規格不足は安全側に倒し、適合と断定せず利用者へ確認を促す
         return {
@@ -1147,16 +1215,17 @@ function compareFrameAndTire(
     const maxWidthValue = getSpecification(frame, "max_tire_width_mm")
     const tireWidthValue = getSpecification(tire, "tire_width_mm")
 
-    // フレームの最大幅・タイヤ幅が無い
-    if (!maxWidthValue && !tireWidthValue) {
+    // フレームの最大幅・タイヤ幅がどちらも未登録
+    if (maxWidthValue === undefined && tireWidthValue === undefined) {
         return null
     }
 
-    const maxWidth = Number(maxWidthValue)
-    const tireWidth = Number(tireWidthValue)
+    // フレーム最大幅とタイヤ幅（正の数値として読めなければnull）
+    const maxWidth = parsePositiveNumericSpecification(maxWidthValue)
+    const tireWidth = parsePositiveNumericSpecification(tireWidthValue)
 
-    // 数値でない（未登録を含む）
-    if (!Number.isFinite(maxWidth) || !Number.isFinite(tireWidth) || !maxWidthValue || !tireWidthValue) {
+    // 正の数値でない（未登録・空白・0以下・不正表記を含む）
+    if (maxWidth === null || tireWidth === null) {
         return {
             status: "unknown",
             reasons: ["フレームの対応タイヤ幅が未確認です"],
@@ -1291,17 +1360,12 @@ function compareByEqualityRule(
 
     // 許容差つきの数値規格（チェーンラインなど、カンマ区切りの複数値に対応）
     if (rule.toleranceMm !== undefined) {
-        // 両側の数値一覧（カンマ区切りを展開して数値化）
-        const firstNumbers = splitSpecificationValues(candidateValue).map(Number)
-        const secondNumbers = splitSpecificationValues(selectedValue).map(Number)
+        // 両側の正の数値一覧（カンマ区切りを展開して数値化）
+        const firstNumbers = parsePositiveNumericSpecificationList(candidateValue)
+        const secondNumbers = parsePositiveNumericSpecificationList(selectedValue)
 
-        // 空や非数値が含まれる場合は未確認として扱う
-        if (
-            firstNumbers.length === 0 ||
-            secondNumbers.length === 0 ||
-            firstNumbers.some((value) => !Number.isFinite(value)) ||
-            secondNumbers.some((value) => !Number.isFinite(value))
-        ) {
+        // 空や非数値、0以下が含まれる場合は未確認として扱う
+        if (firstNumbers === null || secondNumbers === null) {
             return {
                 status: "unknown",
                 reasons: [`${rule.label}が未確認です`],
@@ -1537,13 +1601,13 @@ function compareByLimitRule(
         }
     }
 
-    // 上限値（数値として扱う）
-    const limitValue = Number(limitValueText)
-    // 実値（数値として扱う）
-    const actualValue = Number(actualValueText)
+    // 上限値（正の数値として扱う）
+    const limitValue = parsePositiveNumericSpecification(limitValueText)
+    // 実値（正の数値として扱う）
+    const actualValue = parsePositiveNumericSpecification(actualValueText)
 
-    // 上限値か実値が数値でない
-    if (!Number.isFinite(limitValue) || !Number.isFinite(actualValue)) {
+    // 上限値か実値が正の数値でない
+    if (limitValue === null || actualValue === null) {
         return {
             status: "unknown",
             reasons: [`${rule.label}が未確認です`],
@@ -1677,8 +1741,8 @@ function compareFrameRotorLimit(
     const minValueText = getSpecification(frame, minSpecificationKey)
     // ローター径
     const rotorValueText = getSpecification(rotor, "rotor_diameter_mm")
-    // ローター径（数値として読めなければNaN）
-    const rotorValue = Number(rotorValueText)
+    // ローター径（正の数値として読めなければnull）
+    const rotorValue = parsePositiveNumericSpecification(rotorValueText)
 
     // 上限も最小径も未登録
     if (!maxValueText && !minValueText) {
@@ -1719,11 +1783,11 @@ function compareFrameRotorLimit(
 
     // 上限が登録されている場合だけ比較
     if (maxValueText) {
-        // 上限値（数値として読めなければNaN）
-        const maxValue = Number(maxValueText)
+        // 上限値（正の数値として読めなければnull）
+        const maxValue = parsePositiveNumericSpecification(maxValueText)
 
-        // 上限かローター径が数値でない
-        if (!Number.isFinite(maxValue) || !Number.isFinite(rotorValue)) {
+        // 上限かローター径が正の数値でない
+        if (maxValue === null || rotorValue === null) {
             hasUnknown = true
             reasonEntries.push({text: `${maxLabel}が未確認です`, status: "unknown"})
             details.push(createDetail(maxLabel, maxSpecificationKey, "unknown"))
@@ -1761,11 +1825,11 @@ function compareFrameRotorLimit(
 
     // 最小径が登録されている場合だけ比較
     if (minValueText) {
-        // 最小径（数値として読めなければNaN）
-        const minValue = Number(minValueText)
+        // 最小径（正の数値として読めなければnull）
+        const minValue = parsePositiveNumericSpecification(minValueText)
 
-        // 最小径かローター径が数値でない
-        if (!Number.isFinite(minValue) || !Number.isFinite(rotorValue)) {
+        // 最小径かローター径が正の数値でない
+        if (minValue === null || rotorValue === null) {
             hasUnknown = true
             reasonEntries.push({text: `${minLabel}が未確認です`, status: "unknown"})
             details.push(createDetail(
@@ -1874,17 +1938,12 @@ function compareByRangeRule(
         return createMissingResult(rule.missingBehavior, rule.label, createDetails)
     }
 
-    // 対応範囲と実値の数値
-    const minValue = Number(minValueText)
-    const maxValue = Number(maxValueText)
-    const actualValue = Number(actualValueText)
+    const minValue = parsePositiveNumericSpecification(minValueText) // 対応範囲下限の正の数値
+    const maxValue = parsePositiveNumericSpecification(maxValueText) // 対応範囲上限の正の数値
+    const actualValue = parsePositiveNumericSpecification(actualValueText) // 実値の正の数値
 
-    // 対応範囲か実値が数値でない
-    if (
-        !Number.isFinite(minValue) ||
-        !Number.isFinite(maxValue) ||
-        !Number.isFinite(actualValue)
-    ) {
+    // 対応範囲か実値が正の数値でない
+    if (minValue === null || maxValue === null || actualValue === null) {
         return {
             status: "unknown",
             reasons: [`${rule.label}が未確認です`],

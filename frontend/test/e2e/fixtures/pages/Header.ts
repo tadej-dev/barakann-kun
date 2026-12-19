@@ -18,7 +18,7 @@ export class Header {
         })
         this.loginButton = this.root.getByRole("button", { name: /ログイン/ })
         this.accountMenuButton = this.root.getByRole("button", {
-            name: "アカウントメニューを開く",
+            name: /アカウントメニューを開く/,
         })
         this.siteMenuButton = this.root.getByRole("button", {
             name: /サイト内メニューを/,

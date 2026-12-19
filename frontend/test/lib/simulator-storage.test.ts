@@ -314,4 +314,73 @@ describe("simulator-storage", () => {
 
         expect(collection.configs[0]?.parts[0]?.slotKey).toBe("tire:front")
     })
+
+    // 破損JSON・NaN値・制御文字および結合文字を含む名前を安全に処理することを検証
+    it("破損JSONとNaN値を安全に処理し制御文字・結合文字の名前をコードポイント上限で判定", () => {
+        // 破損JSONでは例外を投げず空またはnullを返す
+        window.localStorage.setItem(STORAGE_KEY, "{broken-json")
+        expect(loadSimulatorState()).toBeNull()
+
+        window.localStorage.setItem(COLLECTION_STORAGE_KEY, "{broken-json")
+        expect(loadLocalConfigCollection()).toEqual({configs: [], order: []})
+
+        // JSON構文として不正な生のNaNリテラルでも空を返す
+        window.localStorage.setItem(
+            COLLECTION_STORAGE_KEY,
+            '{"configs":[{"id":"cfg-nan","name":"構成1","parts":[{"slotKey":"frame","partId":NaN,"price":0,"weight":0}]}],"order":[]}',
+        )
+        expect(loadLocalConfigCollection()).toEqual({configs: [], order: []})
+
+        // 保存時にNaNを含むパーツは読み込み時に除外され正常パーツだけ残る
+        const nanConfig: StoredConfig = {
+            id: "11111111-1111-4111-8111-111111111111",
+            name: "構成NaN",
+            parts: [
+                {slotKey: "frame", partId: Number.NaN, price: 1000, weight: 800},
+                {slotKey: "fork", partId: 2, price: Number.NaN, weight: 400},
+                {slotKey: "stem", partId: 3, price: 5000, weight: Number.NaN},
+                {slotKey: "saddle", partId: 4, price: 8000, weight: 200},
+            ],
+        }
+        saveLocalConfigCollection([nanConfig], ["config:11111111-1111-4111-8111-111111111111"])
+        const loadedNan = loadLocalConfigCollection()
+        expect(loadedNan.configs[0]?.parts).toEqual([
+            {slotKey: "saddle", partId: 4, price: 8000, weight: 200},
+        ])
+
+        // NUL・改行・結合文字を含む構成名はコードポイント上限内のみ保持
+        const controlAndCombiningConfigs: StoredConfig[] = [
+            {
+                id: "22222222-2222-4222-8222-222222222222",
+                name: "構成\u0000A",
+                parts: [],
+            },
+            {
+                id: "33333333-3333-4333-8333-333333333333",
+                name: "構成\nB",
+                parts: [],
+            },
+            {
+                // 基底文字+結合濁点(2コードポイント)×25 = 50コードポイント
+                id: "44444444-4444-4444-8444-444444444444",
+                name: "か\u3099".repeat(25),
+                parts: [],
+            },
+            {
+                // 基底文字+結合濁点(2コードポイント)×26 = 52コードポイント（上限超過）
+                id: "55555555-5555-4555-8555-555555555555",
+                name: "か\u3099".repeat(26),
+                parts: [],
+            },
+        ]
+        saveLocalConfigCollection(controlAndCombiningConfigs, [])
+        const loadedNames = loadLocalConfigCollection().configs.map(
+            (config) => config.name,
+        )
+        expect(loadedNames).toEqual([
+            "構成\u0000A",
+            "構成\nB",
+            "か\u3099".repeat(25),
+        ])
+    })
 })

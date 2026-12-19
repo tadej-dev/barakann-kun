@@ -103,7 +103,7 @@ describe("BuildComparisonDialog", () => {
 
         fireEvent.click(screen.getByRole("button", {name: "比較"}))
 
-        expect(await screen.findByText("構成を比較")).toBeTruthy()
+        await screen.findByText("構成を比較")
 
         // 構成ごとの選択チェックボックス
         const checkboxes = screen.getAllByRole("checkbox")
@@ -146,8 +146,8 @@ describe("BuildComparisonDialog", () => {
         fireEvent.click(screen.getByRole("button", {name: "比較"}))
 
         // パーツ名は各列のパーツから引く
-        expect(await screen.findByText("Trek Madone")).toBeTruthy()
-        expect(screen.getByText("Trek Émonda")).toBeTruthy()
+        await screen.findByText("Trek Madone")
+        screen.getByText("Trek Émonda")
         // 金額と重量は、構成ごとの値が比較表の列に出る
         expect(rowCells("合計金額")).toEqual([
             expect.stringContaining("500,000"),
@@ -175,9 +175,7 @@ describe("BuildComparisonDialog", () => {
         // 片方を外すとメッセージが出て、選び直すと消える
         fireEvent.click(checkboxes[0])
 
-        expect(
-            await screen.findByText("比較する構成を2件以上選択してください"),
-        ).toBeTruthy()
+        await screen.findByText("比較する構成を2件以上選択してください")
 
         fireEvent.click(checkboxes[0])
 
@@ -197,8 +195,7 @@ describe("BuildComparisonDialog", () => {
 
         fireEvent.click(screen.getByRole("button", {name: "比較"}))
 
-        expect(await screen.findByText("比較データを読み込んでいます…"))
-            .toBeTruthy()
+        await screen.findByText("比較データを読み込んでいます…")
 
         // 構成ごとの選択チェックボックス
         const checkboxes = screen.getAllByRole("checkbox")
@@ -230,8 +227,7 @@ describe("BuildComparisonDialog", () => {
         render(<BuildComparisonDialog builds={builds} categories={categories} />)
         fireEvent.click(screen.getByRole("button", {name: "比較"}))
 
-        expect(await screen.findByText("比較データを読み込んでいます…"))
-            .toBeTruthy()
+        await screen.findByText("比較データを読み込んでいます…")
 
         // 構成ごとの選択チェックボックス
         const checkboxes = screen.getAllByRole("checkbox")
@@ -324,7 +320,7 @@ describe("BuildComparisonDialog", () => {
 
         fireEvent.click(button)
 
-        expect(await screen.findByText("構成を比較")).toBeTruthy()
+        await screen.findByText("構成を比較")
     })
 
     // 規格未確認が残る構成を、確認済みと表示しない

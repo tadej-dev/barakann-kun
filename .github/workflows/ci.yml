@@ -51,7 +51,8 @@ jobs:
       # 本番依存に既知の脆弱性が入らないよう、CIでも監査する。
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
-      - run: npm test
+      # テストと同時にカバレッジを計測し、検証済みの範囲をログに残す
+      - run: npm run test:coverage
       # マスターデータの欠落・不整合を検知する。監査はローカルD1を参照するため、先にマイグレーションを適用する。
       - run: npm run db:migrate:local
       - run: npm run master:audit

@@ -1,3 +1,4 @@
+import { resetBrowserState } from "../fixtures/storage"
 import { expect, test } from "../fixtures/test"
 
 // スマホ幅でもヘッダーのメニューを開けることを確認
@@ -95,6 +96,80 @@ test.describe("構成選択バー", () => {
             }),
         ).toBeVisible()
         await expect(configList.addButton).toBeVisible()
+    })
+
+    // スマホ幅のタッチ操作でヘッダーメニュー・構成追加・切替・パーツ選択・操作メニューを確認
+    test("スマホ幅でタッチ操作により構成の追加と切替とパーツ選択ができる", async ({
+        page,
+        header,
+        configList,
+        simulatorPage,
+    }, testInfo) => {
+        // スマホ幅のプロジェクトだけ確認
+        test.skip(testInfo.project.name !== "mobile", "スマホ幅のプロジェクトのみ")
+
+        await resetBrowserState(page)
+        await simulatorPage.goto()
+        await expect(simulatorPage.selectedPartsTable).toBeVisible()
+        await expect(configList.root).toBeVisible()
+
+        // ヘッダーの三本線メニューをタッチで開いて閉じる
+        await header.siteMenuButton.tap()
+        await expect(header.siteMenuButton).toHaveAttribute(
+            "aria-expanded",
+            "true",
+        )
+        await expect(
+            page.getByRole("menuitem", { name: "使い方" }),
+        ).toBeVisible()
+        await page.keyboard.press("Escape")
+        await expect(header.siteMenuButton).toHaveAttribute(
+            "aria-expanded",
+            "false",
+        )
+
+        // 追加ボタンをタッチして新しい構成を作成
+        await configList.addButton.tap()
+        // 構成の追加ダイアログ
+        const addDialog = page.getByRole("dialog", { name: "新しい構成を追加" })
+        await expect(addDialog).toBeVisible()
+        await addDialog.getByRole("textbox", { name: "構成名" }).fill("タッチ確認")
+        await addDialog.getByRole("button", { name: "追加する" }).tap()
+        await expect(addDialog).toBeHidden()
+        await expect(configList.countBadge).toHaveText("2 / 20")
+
+        // 構成カードをタッチして選択中を切り替え
+        const firstConfigButton = configList.savedBuildButton("構成1")
+        const createdConfigButton = configList.savedBuildButton("タッチ確認")
+        await firstConfigButton.tap()
+        await expect(firstConfigButton).toHaveAttribute("aria-current", "true")
+        await createdConfigButton.tap()
+        await expect(createdConfigButton).toHaveAttribute(
+            "aria-current",
+            "true",
+        )
+
+        // 候補パーツカードをタッチして選択
+        const firstCandidate = simulatorPage.candidatePartButtons.first()
+        await expect(firstCandidate).toBeVisible()
+        await firstCandidate.tap()
+        await expect(firstCandidate).toHaveAttribute("aria-pressed", "true")
+
+        // 構成カードの操作メニューをタッチで開き、名前変更ダイアログをキャンセル
+        await configList.root
+            .getByRole("button", {
+                name: "タッチ確認の操作メニュー",
+                exact: true,
+            })
+            .tap()
+        await page.getByRole("menuitem", { name: "名前変更" }).tap()
+        // 構成の名前変更ダイアログ
+        const renameDialog = page.getByRole("dialog", {
+            name: "構成の名前を変更",
+        })
+        await expect(renameDialog).toBeVisible()
+        await renameDialog.getByRole("button", { name: "キャンセル" }).tap()
+        await expect(renameDialog).toBeHidden()
     })
 })
 

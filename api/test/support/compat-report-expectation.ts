@@ -1,4 +1,4 @@
-import {readFileSync, writeFileSync} from "node:fs"
+import {readFileSync} from "node:fs"
 import path from "node:path"
 
 // 期待値を置くファイル
@@ -17,9 +17,4 @@ type CompatReport = {
 // 期待値を読み込む
 export function readCompatExpectation(): CompatReport {
     return JSON.parse(readFileSync(EXPECTED_PATH, "utf8")) as CompatReport
-}
-
-// 集計結果を期待値として保存する
-export function buildCompatExpectation(report: CompatReport): void {
-    writeFileSync(EXPECTED_PATH, `${JSON.stringify(report, null, 4)}\n`)
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import {cleanup, render, screen} from "@testing-library/react"
-import {afterEach, describe, expect, it, vi} from "vitest"
+import {afterEach, describe, it, vi} from "vitest"
 import {MemoryRouter} from "react-router"
 
 import App from "@/App"
@@ -34,6 +34,6 @@ describe("App", () => {
             </MemoryRouter>,
         )
 
-        expect(screen.getByRole("heading", {name: "使い方"})).toBeTruthy()
+        screen.getByRole("heading", {name: "使い方"})
     })
 })

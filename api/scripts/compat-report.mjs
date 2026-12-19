@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 未確認の件数を実装と同じ判定エンジンで集計する
 // 実装前は --sql で計画中のSQLを当てた複製DBを測り、実装後は同じ条件で測る
-import {mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from "node:fs"
+import {mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs"
 import {tmpdir} from "node:os"
 import path from "node:path"
 import {pathToFileURL} from "node:url"
@@ -9,6 +9,9 @@ import {pathToFileURL} from "node:url"
 import Database from "better-sqlite3"
 
 import {buildCompatReport} from "./compat-report-core.ts"
+
+// 期待値スナップショットの保存先（作業ディレクトリに依存しないようスクリプト基準で解決）
+const EXPECTED_PATH = path.resolve(import.meta.dirname, "../test/compat-report.expected.json")
 
 // 引数から値を取り出す
 function readOption(name) {
@@ -105,6 +108,12 @@ async function main() {
     try {
         // 集計結果
         const report = buildCompatReport(loadRows(prepared.target))
+        // --write指定時は期待値ファイルを上書き更新
+        if (process.argv.includes("--write")) {
+            writeFileSync(EXPECTED_PATH, `${JSON.stringify(report, null, 4)}\n`)
+            console.log(`期待値ファイルを更新しました: ${EXPECTED_PATH}`)
+            return
+        }
         // JSONで出力するか
         if (process.argv.includes("--json")) {
             console.log(JSON.stringify(report, null, 2))

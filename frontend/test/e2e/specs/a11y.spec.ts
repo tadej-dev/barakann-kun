@@ -2,6 +2,11 @@ import type { Locator, Page } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
 
 import type { Header } from "../fixtures/pages/Header"
+import {
+    clearAccountBuildsAfterTest,
+    createConfig,
+    openServerMode,
+} from "../fixtures/server"
 import { resetBrowserState } from "../fixtures/storage"
 import { expect, test } from "../fixtures/test"
 
@@ -66,27 +71,6 @@ async function expectNoSeriousViolations(
         violationSummary,
         `${label}に重大なアクセシビリティ違反があります`,
     ).toEqual([])
-}
-
-// 候補パーツ一覧に候補カードが表示されるまで待つ
-async function waitForCandidateDataRows(page: Page): Promise<void> {
-    // 読み込み中・空状態ではなく、候補カードが1件以上出るまで待つ
-    await expect.poll(
-        () => page.getByRole("region", { name: "候補パーツ一覧" })
-            .locator('[data-slot="candidate-part-card"]').count(),
-    ).toBeGreaterThan(0)
-}
-
-// ブラウザ構成をアカウントへ引き継ぐダイアログ
-function migrationDialog(page: Page): Locator {
-    return page.locator(
-        '[role="dialog"][aria-labelledby="saved-build-migration-title"]',
-    )
-}
-
-// ログアウト時の構成保存ダイアログ
-function logoutSaveDialog(page: Page): Locator {
-    return page.locator('[role="dialog"][aria-labelledby="logout-save-title"]')
 }
 
 // アカウント削除ダイアログ
@@ -156,6 +140,7 @@ for (const a11yPage of a11yPages) {
     // 対象ページを開き、表示が整ってからaxeで検査
     test(`${a11yPage.name}ページに重大なアクセシビリティ違反が無い`, async ({
         page,
+        simulatorPage,
     }) => {
         // 対象ページを開く
         await page.goto(a11yPage.path)
@@ -174,7 +159,7 @@ for (const a11yPage of a11yPages) {
                 page.getByRole("region", { name: "選択済みパーツ一覧" }),
             ).toBeVisible()
             // 読み込み中ではなく、候補カードが出るまで待つ
-            await waitForCandidateDataRows(page)
+            await simulatorPage.waitForCandidateCards()
         }
 
         // 重大な違反が無いことを確認
@@ -186,15 +171,14 @@ for (const a11yPage of a11yPages) {
 test("ヘッダーメニュー展開後も重大な違反が無い", async ({
     page,
     header,
+    simulatorPage,
 }) => {
     // トップページを開く
     await page.goto("/")
     // シミュレーターの一覧が表示されるまで待つ
-    await expect(
-        page.getByRole("region", { name: "選択済みパーツ一覧" }),
-    ).toBeVisible()
+    await expect(simulatorPage.selectedPartsTable).toBeVisible()
     // 読み込み中ではなく、候補カードが出るまで待つ
-    await waitForCandidateDataRows(page)
+    await simulatorPage.waitForCandidateCards()
 
     // ヘッダーの三本線メニューを開く
     await header.openSiteMenu()
@@ -211,13 +195,17 @@ test("ヘッダーメニュー展開後も重大な違反が無い", async ({
 })
 
 // 引き継ぎダイアログをキーボードだけで操作できることを確認
-test("引き継ぎダイアログをキーボードで操作できる", async ({ page, auth }) => {
+test("引き継ぎダイアログをキーボードで操作できる", async ({
+    page,
+    simulatorPage,
+    auth,
+}) => {
     // パーツ付きのブラウザ構成を用意し、ログイン後に引き継ぎダイアログを出す
     await seedMigrationConfig(page)
     await auth.login()
 
     // 引き継ぎダイアログ
-    const dialog = migrationDialog(page)
+    const dialog = simulatorPage.migrationDialog
     await expect(dialog).toBeVisible({ timeout: 20_000 })
 
     // 開いた直後はダイアログへフォーカスが移る
@@ -252,6 +240,7 @@ test("引き継ぎダイアログをキーボードで操作できる", async ({
 test("ログアウト保存ダイアログをキーボードで操作できる", async ({
     page,
     header,
+    simulatorPage,
     auth,
 }) => {
     await page.goto("/")
@@ -282,7 +271,7 @@ test("ログアウト保存ダイアログをキーボードで操作できる",
     await page.keyboard.press("Enter")
 
     // ログアウト保存ダイアログ
-    const dialog = logoutSaveDialog(page)
+    const dialog = simulatorPage.logoutSaveDialog
     await expect(
         dialog.getByText("構成を保存できませんでした", { exact: true }),
     ).toBeVisible()
@@ -369,10 +358,8 @@ test("パーツ選択済みと構成追加ダイアログ表示中に重大な�
     await expect(simulatorPage.candidatePartsTable).toBeVisible()
 
     // 候補データの読み込み完了を待ってから先頭フレームを選択
-    await waitForCandidateDataRows(page)
-    const firstCandidateButton = simulatorPage.candidatePartsTable
-        .locator('[data-slot="candidate-part-card"] button[aria-pressed]')
-        .first()
+    await simulatorPage.waitForCandidateCards()
+    const firstCandidateButton = simulatorPage.candidatePartButtons.first()
     await expect(firstCandidateButton).toBeVisible()
     await firstCandidateButton.click()
     await expect(firstCandidateButton).toHaveAttribute("aria-pressed", "true")
@@ -388,4 +375,56 @@ test("パーツ選択済みと構成追加ダイアログ表示中に重大な�
 
     await page.keyboard.press("Escape")
     await expect(addDialog).toBeHidden()
+})
+
+// ログイン後の構成選択と比較ダイアログ表示中に重大なa11y違反が無いことを確認
+test("ログイン後の構成選択と比較ダイアログに重大なアクセシビリティ違反が無い", async ({
+    page,
+    header,
+    configList,
+    simulatorPage,
+    auth,
+}) => {
+    // ログインと構成作成・複数回のaxe解析を含むため、上限時間を延ばす
+    test.slow()
+
+    try {
+        await openServerMode({ page, header, simulatorPage, configList, auth })
+        await simulatorPage.waitForCandidateCards()
+
+        // 先頭フレームを選択し、パーツ入りの構成を比較対象に含める
+        const firstCandidateButton = simulatorPage.candidatePartButtons.first()
+        await expect(firstCandidateButton).toBeVisible()
+        await firstCandidateButton.click()
+        await expect(firstCandidateButton).toHaveAttribute(
+            "aria-pressed",
+            "true",
+        )
+
+        // 比較ボタンを有効化するため、2件目の構成を作成
+        await createConfig(page, configList, "比較用")
+        await expect(configList.countBadge).toHaveText("2 / 20")
+        await expect(configList.comparisonButton).toBeEnabled()
+
+        // ログイン後の構成選択バー表示中に重大な違反が無いことを確認
+        await expectNoSeriousViolations(page, "ログイン後の構成選択表示中")
+
+        // 比較ダイアログを開き、比較表の描画完了後に重大な違反が無いことを確認
+        await configList.comparisonButton.click()
+        // 見出し「構成を比較」を含む比較ダイアログ
+        const comparisonDialog = page
+            .getByRole("dialog")
+            .filter({ hasText: "構成を比較" })
+        await expect(comparisonDialog).toBeVisible()
+        await expect(
+            comparisonDialog.getByText(/比較データを読み込んでいます/),
+        ).toBeHidden()
+        await expectNoSeriousViolations(page, "比較ダイアログ表示中")
+
+        await page.keyboard.press("Escape")
+        await expect(comparisonDialog).toBeHidden()
+    } finally {
+        // 後続テストへ影響しないよう、作成したサーバー構成を空に戻す
+        await clearAccountBuildsAfterTest(page)
+    }
 })
