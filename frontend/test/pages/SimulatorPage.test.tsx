@@ -172,7 +172,7 @@ describe("SimulatorPage の構成引き継ぎ", () => {
 
         render(<SimulatorPage />)
 
-        expect(await screen.findByText("構成をアカウントへ保存")).toBeTruthy()
+        await screen.findByText("構成をアカウントへ保存")
     })
 
     // 上限超過の構成でも、他の選択を外せば保存できる

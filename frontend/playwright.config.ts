@@ -29,6 +29,8 @@ const API_START_COMMAND = [
 export default defineConfig({
     // E2Eテストの配置先
     testDir: "./test/e2e",
+    // 本番配信スモークは専用設定（playwright.prod.config.ts）で実行
+    testIgnore: ["**/prod/**"],
     // 認証用モックの起動とDBの初期化をテスト前に実行
     globalSetup: "./test/e2e/global-setup.ts",
     // DBを共有するため、テストを1プロセスで直列実行

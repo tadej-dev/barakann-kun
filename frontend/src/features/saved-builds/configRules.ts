@@ -44,11 +44,18 @@ export function configItemKey(configId: string): string {
     return `config:${configId}`
 }
 
+// サロゲートペアを1文字として数えた文字数を算出（サーバーのlength()と同じ基準）
+export function countCharacters(value: string): number {
+    return Array.from(value).length
+}
+
 // 構成名を前後の空白を除いて整える。空・長すぎる名前は受け付けない
 export function normalizeBuildName(value: string): string | null {
     const name = value.trim()
+    // サロゲートペアを1文字として数えた構成名の文字数
+    const length = countCharacters(name)
 
-    return name.length >= 1 && name.length <= MAX_BUILD_NAME_LENGTH
+    return length >= 1 && length <= MAX_BUILD_NAME_LENGTH
         ? name
         : null
 }

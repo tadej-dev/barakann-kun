@@ -66,4 +66,37 @@ describe("CandidatePartsSelectionDialog", () => {
         expect(onCancel).toHaveBeenCalled()
         expect(onConfirm).not.toHaveBeenCalled()
     })
+
+    // 規格未確認パーツのみの確認では専用タイトル・理由一覧・選択ボタンを表示することを検証
+    it("規格未確認パーツでは未確認タイトルと理由一覧を表示し選択するボタンで確定", () => {
+        const onConfirm = vi.fn() // 確定コールバック
+        const onCancel = vi.fn() // キャンセルコールバック
+        const unknownReasons = [
+            "BB規格が未登録です",
+            "コラム径が未登録です",
+        ] // 表示対象の未確認理由一覧
+
+        render(
+            <CandidatePartsSelectionDialog
+                selection={{
+                    part: samplePart,
+                    removedPartNames: [],
+                    unknownReasons,
+                }}
+                onConfirm={onConfirm}
+                onCancel={onCancel}
+            />,
+        )
+
+        screen.getByRole("heading", {name: "規格未確認のパーツを選択しますか？"})
+        screen.getByText("次の規格を確認できないため、適合を保証できません。")
+        expect(
+            screen.getAllByRole("listitem").map((item) => item.textContent),
+        ).toEqual(unknownReasons)
+
+        fireEvent.click(screen.getByRole("button", {name: "選択する"}))
+
+        expect(onConfirm).toHaveBeenCalledTimes(1)
+        expect(onCancel).not.toHaveBeenCalled()
+    })
 })

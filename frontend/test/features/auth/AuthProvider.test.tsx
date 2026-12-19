@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import {QueryClient, QueryClientProvider} from "@tanstack/react-query"
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react"
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
 
@@ -117,7 +118,7 @@ describe("AuthProvider", () => {
         })
 
         await waitFor(() => {
-            expect(screen.getByText("error:認証サーバー障害")).toBeTruthy()
+            screen.getByText("error:認証サーバー障害")
         })
     })
 
@@ -233,6 +234,222 @@ describe("AuthProvider", () => {
         } finally {
             vi.unstubAllGlobals()
         }
+    })
+
+    // 安全なログイン遷移先URLが返った場合はwindow.location.assignで遷移
+    it("安全なログイン遷移先URLならwindow.location.assignを呼ぶ", async () => {
+        // window.location.assignの呼び出し引数を監視するモック
+        const assignSpy = vi.fn()
+        // 検証を通過するGoogle認証URL
+        const safeLoginUrl = "https://accounts.google.com/o/oauth2/v2/auth"
+        vi.stubGlobal("location", {
+            ...window.location,
+            assign: assignSpy,
+        })
+        startGoogleLoginApi.mockResolvedValue(safeLoginUrl)
+
+        // ログイン開始と認証状態を表示する確認用コンポーネント
+        function SafeLoginProbe() {
+            const {errorMessage, login, status} = useAuth()
+
+            return (
+                <div>
+                    <div data-testid="safe-login-state">
+                        {status}:{errorMessage ?? ""}
+                    </div>
+                    <button type="button" onClick={() => void login()}>
+                        ログイン開始
+                    </button>
+                </div>
+            )
+        }
+
+        try {
+            render(<AuthProvider><SafeLoginProbe /></AuthProvider>, {
+                wrapper: createQueryWrapper(),
+            })
+
+            await waitFor(() => {
+                expect(screen.getByTestId("safe-login-state").textContent)
+                    .toBe("unauthenticated:")
+            })
+
+            await act(async () => {
+                fireEvent.click(screen.getByRole("button", {name: "ログイン開始"}))
+            })
+
+            expect(assignSpy).toHaveBeenCalledTimes(1)
+            expect(assignSpy).toHaveBeenCalledWith(safeLoginUrl)
+            expect(screen.getByTestId("safe-login-state").textContent)
+                .toBe("unauthenticated:")
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
+
+    // アカウント削除失敗時は呼び出し元へ例外を再送出し、エラー状態を保持
+    it("アカウント削除失敗時は例外を再送出しエラー状態を保持する", async () => {
+        fetchAuthSessionApi.mockResolvedValue({
+            authenticated: true,
+            user: {
+                id: "user-1",
+                displayName: "初期名",
+                email: "user@example.com",
+            },
+        })
+        deleteAccountApi.mockRejectedValue(new Error("アカウント削除エラー"))
+
+        // 呼び出し元へ返されるdeleteAccountのPromiseを受け取る参照
+        let deletePromise: Promise<void> | null = null
+
+        // アカウント削除と認証状態を確認するコンポーネント
+        function DeleteFailureProbe() {
+            const {
+                deleteAccount,
+                errorMessage,
+                isDeletingAccount,
+                status,
+            } = useAuth()
+
+            return (
+                <div>
+                    <div data-testid="delete-failure-state">
+                        {status}:{errorMessage ?? ""}:{String(isDeletingAccount)}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            deletePromise = deleteAccount()
+                        }}
+                    >
+                        削除
+                    </button>
+                </div>
+            )
+        }
+
+        render(<AuthProvider><DeleteFailureProbe /></AuthProvider>, {
+            wrapper: createQueryWrapper(),
+        })
+
+        await waitFor(() => {
+            expect(screen.getByTestId("delete-failure-state").textContent)
+                .toBe("authenticated::false")
+        })
+
+        // rejectが未処理エラーにならないようact内でawaitして検証
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", {name: "削除"}))
+            await expect(deletePromise).rejects.toThrow("アカウント削除エラー")
+        })
+
+        await waitFor(() => {
+            expect(screen.getByTestId("delete-failure-state").textContent)
+                .toBe("authenticated:アカウント削除エラー:false")
+        })
+    })
+
+    // ログアウト成功時はユーザー固有キャッシュを破棄し、共通キャッシュは残す
+    it("ログアウト成功時にユーザー固有の保存構成と表示順キャッシュを破棄する", async () => {
+        // 未購読クエリが自動回収されないQueryClientでキャッシュ破棄を直接確認
+        const queryClient = new QueryClient({
+            defaultOptions: {queries: {retry: false, gcTime: Infinity}},
+        })
+        queryClient.setQueryData(["saved-builds", "user-1", 0], [{id: "b-1"}])
+        queryClient.setQueryData(["config-order", "user-1", 0], ["config:b-1"])
+        queryClient.setQueryData(["catalog", "parts"], [{id: 1}])
+
+        fetchAuthSessionApi
+            .mockResolvedValueOnce({
+                authenticated: true,
+                user: {
+                    id: "user-1",
+                    displayName: "初期名",
+                    email: "user@example.com",
+                },
+            })
+            .mockResolvedValueOnce({
+                authenticated: false,
+                user: null,
+            })
+        logoutApi.mockResolvedValue(undefined)
+
+        render(
+            <QueryClientProvider client={queryClient}>
+                <AuthProvider><Probe /></AuthProvider>
+            </QueryClientProvider>,
+        )
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", {name: "ログアウト"}))
+        })
+
+        expect(document.title).toBe("ok")
+        expect(queryClient.getQueryData(["saved-builds", "user-1", 0]))
+            .toBeUndefined()
+        expect(queryClient.getQueryData(["config-order", "user-1", 0]))
+            .toBeUndefined()
+        expect(queryClient.getQueryData(["catalog", "parts"])).toEqual([{id: 1}])
+    })
+
+    // アカウント削除成功時はユーザー固有キャッシュを破棄し、共通キャッシュは残す
+    it("アカウント削除成功時にユーザー固有の保存構成と表示順キャッシュを破棄する", async () => {
+        // 未購読クエリが自動回収されないQueryClientでキャッシュ破棄を直接確認
+        const queryClient = new QueryClient({
+            defaultOptions: {queries: {retry: false, gcTime: Infinity}},
+        })
+        queryClient.setQueryData(["saved-builds", "user-1", 0], [{id: "b-1"}])
+        queryClient.setQueryData(["config-order", "user-1", 0], ["config:b-1"])
+        queryClient.setQueryData(["catalog", "parts"], [{id: 1}])
+
+        fetchAuthSessionApi.mockResolvedValue({
+            authenticated: true,
+            user: {
+                id: "user-1",
+                displayName: "初期名",
+                email: "user@example.com",
+            },
+        })
+        deleteAccountApi.mockResolvedValue(undefined)
+
+        // アカウント削除だけを実行する確認用コンポーネント
+        function DeleteCacheProbe() {
+            const {deleteAccount, status} = useAuth()
+
+            return (
+                <div>
+                    <span data-testid="delete-cache-status">{status}</span>
+                    <button type="button" onClick={() => void deleteAccount()}>
+                        アカウント削除
+                    </button>
+                </div>
+            )
+        }
+
+        render(
+            <QueryClientProvider client={queryClient}>
+                <AuthProvider><DeleteCacheProbe /></AuthProvider>
+            </QueryClientProvider>,
+        )
+
+        await waitFor(() => {
+            expect(screen.getByTestId("delete-cache-status").textContent)
+                .toBe("authenticated")
+        })
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", {name: "アカウント削除"}))
+        })
+
+        await waitFor(() => {
+            expect(screen.getByTestId("delete-cache-status").textContent)
+                .toBe("unauthenticated")
+        })
+        expect(queryClient.getQueryData(["saved-builds", "user-1", 0]))
+            .toBeUndefined()
+        expect(queryClient.getQueryData(["config-order", "user-1", 0]))
+            .toBeUndefined()
+        expect(queryClient.getQueryData(["catalog", "parts"])).toEqual([{id: 1}])
     })
 })
 

@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog"
 import {Button} from "@/components/ui/button"
 import {Input} from "@/components/ui/input"
+import {countCharacters} from "@/features/saved-builds/configRules"
 import {
     MAX_CONFIG_NAME_LENGTH,
     type ConfigListController,
@@ -55,7 +56,6 @@ export function ConfigListDialogs({controller}: ConfigListDialogsProps) {
                             <Input
                                 autoFocus
                                 value={dialogName}
-                                maxLength={MAX_CONFIG_NAME_LENGTH}
                                 aria-invalid={!isNameValid}
                                 onChange={(event) =>
                                     changeDialogName(event.target.value)}
@@ -72,7 +72,7 @@ export function ConfigListDialogs({controller}: ConfigListDialogsProps) {
                                 }}
                             />
                             <span className="block text-xs font-normal text-slate-500">
-                                {dialogName.trim().length} / {MAX_CONFIG_NAME_LENGTH}文字
+                                {countCharacters(dialogName.trim())} / {MAX_CONFIG_NAME_LENGTH}文字
                             </span>
                         </label>
                     )}

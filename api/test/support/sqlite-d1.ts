@@ -82,13 +82,35 @@ export function createSqliteD1() {
     return {database: database as unknown as D1Database, sqlite}
 }
 
-// マイグレーションを名前順に適用
-export function applyMigrations(sqlite: Database.Database) {
+// 適用対象マイグレーションの範囲指定（ファイル名の先頭プレフィックスで絞り込み）
+export type ApplyMigrationsOptions = {
+    from?: string // 適用を開始するファイル名のプレフィックス（指定値以上を含める）
+    upTo?: string // 適用を終了するファイル名のプレフィックス（指定値以下を含める）
+}
+
+// マイグレーションを名前順に適用（範囲指定がある場合は一致範囲だけ実行）
+export function applyMigrations(
+    sqlite: Database.Database,
+    options?: ApplyMigrationsOptions,
+) {
     const currentDir = path.dirname(fileURLToPath(import.meta.url))
     const migrationsDir = path.resolve(currentDir, "../../migrations")
     const files = readdirSync(migrationsDir)
         .filter((file) => file.endsWith(".sql"))
         .sort()
+        .filter((file) => {
+            // 開始プレフィックスが指定されている場合は指定値未満のファイルを除外
+            if (options?.from && file.slice(0, options.from.length) < options.from) {
+                return false
+            }
+
+            // 終了プレフィックスが指定されている場合は指定値超のファイルを除外
+            if (options?.upTo && file.slice(0, options.upTo.length) > options.upTo) {
+                return false
+            }
+
+            return true
+        })
 
     for (const file of files) {
         sqlite.exec(readFileSync(path.join(migrationsDir, file), "utf8"))

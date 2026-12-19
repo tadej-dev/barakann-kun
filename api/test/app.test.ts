@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs"
 
-import {beforeEach, describe, expect, it} from "vitest"
+import {beforeEach, describe, expect, it, vi} from "vitest"
 import type {Adapter} from "@auth/core/adapters"
 
 import {createApp} from "../src/app"
@@ -12,10 +12,13 @@ import type {
 import type {CatalogRepository} from "../src/db/catalog-repository"
 import {
     ConfigOrderMigrationRequiredError,
+    InvalidConfigOrderError,
     type ConfigOrderRepository,
 } from "../src/db/config-order-repository"
 import {
     InvalidSavedBuildPartsError,
+    MissingSavedBuildPartsError,
+    SavedBuildLimitExceededError,
     type DeleteSavedBuildResult,
     type SavedBuild,
     type SavedBuildPartInput,
@@ -850,6 +853,63 @@ describe("config order API", () => {
             error: {code: "INVALID_CSRF_TOKEN"},
         })
     })
+
+    // 重複キーを含む並び順のスキーマ検証による400拒否
+    it("rejects duplicate items with 400 INVALID_CONFIG_ORDER", async () => {
+        const bindings = createAuthBindings()
+        const csrf = await getAuthenticatedCsrfRequest(app, bindings)
+        const saveSpy = vi.spyOn(configOrderRepository, "save")
+        const response = await app.request(
+            "/api/config-order",
+            {
+                method: "PUT",
+                headers: {
+                    cookie: csrf.cookie,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({
+                    items: ["config:1", "config:1"],
+                    csrfToken: csrf.csrfToken,
+                }),
+            },
+            bindings,
+        )
+
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({
+            error: {code: "INVALID_CONFIG_ORDER"},
+        })
+        expect(saveSpy).not.toHaveBeenCalled()
+    })
+
+    // リポジトリが所有構成との不一致を検知した場合の400応答
+    it("returns 400 INVALID_CONFIG_ORDER when repository rejects invalid order", async () => {
+        const bindings = createAuthBindings()
+        const csrf = await getAuthenticatedCsrfRequest(app, bindings)
+        vi.spyOn(configOrderRepository, "save").mockRejectedValueOnce(
+            new InvalidConfigOrderError(),
+        )
+        const response = await app.request(
+            "/api/config-order",
+            {
+                method: "PUT",
+                headers: {
+                    cookie: csrf.cookie,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({
+                    items: ["config:1", "config:unknown"],
+                    csrfToken: csrf.csrfToken,
+                }),
+            },
+            bindings,
+        )
+
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({
+            error: {code: "INVALID_CONFIG_ORDER"},
+        })
+    })
 })
 
 // ログイン中ユーザーのアカウント削除API検証
@@ -1087,40 +1147,6 @@ describe("saved builds API", () => {
         expect(await response.json()).toEqual(savedBuildRepository.builds)
         expect(savedBuildRepository.ensuredInitialConfig).toBe(false)
         expect(savedBuildRepository.lastListScope).toBe("all")
-    })
-
-    // 作成は全構成が20件に達すると上限として拒否
-    it("rejects a new config when all configs reached the limit", async () => {
-        const limitedRepository = new TestSavedBuildRepository()
-        limitedRepository.allCount = 20
-        const limitedApp = createApp({
-            catalogRepository: createRepository(),
-            authAdapter: createAuthAdapter(),
-            savedBuildRepository: limitedRepository,
-        })
-        const bindings = createAuthBindings()
-        const csrf = await getAuthenticatedCsrfRequest(limitedApp, bindings)
-        const response = await limitedApp.request(
-            "/api/builds?scope=all",
-            {
-                method: "POST",
-                headers: {
-                    cookie: csrf.cookie,
-                    "content-type": "application/json",
-                },
-                body: JSON.stringify({
-                    name: "追加",
-                    parts: [],
-                    csrfToken: csrf.csrfToken,
-                }),
-            },
-            bindings,
-        )
-
-        expect(response.status).toBe(409)
-        expect(await response.json()).toMatchObject({
-            error: {code: "SAVED_BUILD_LIMIT_EXCEEDED"},
-        })
     })
 
     // 既に構成があるユーザーでは初期構成作成の書き込みクエリを実行しないことを検証
@@ -1497,6 +1523,7 @@ describe("saved builds API", () => {
         })
     })
 
+    // 全構成数が上限の20件に達したユーザーの新規作成を409で拒否
     it("rejects a new build when the user reached the storage limit", async () => {
         const limitedRepository = new TestSavedBuildRepository()
         limitedRepository.allCount = 20
@@ -2049,4 +2076,639 @@ describe("saved builds API invalid slots", () => {
         )
         expect(notFoundDeleteResponse.status).toBe(404)
     })
+})
+
+// 変更系ルートごとの未ログイン・CSRFトークン欠落・CSRFトークン不正の網羅検証
+describe("all mutating and authenticated routes auth and CSRF matrix", () => {
+    // テスト対象の変更系ルート定義
+    type MutatingRouteCase = {
+        method: "POST" | "PUT" | "PATCH" | "DELETE" // HTTPメソッド
+        path: string // リクエスト先パス
+        body: Record<string, unknown> // CSRF以外の正当なJSON本文
+    }
+
+    // 認証・CSRF拒否の検証パターン
+    type AuthCsrfFailureCase = {
+        label: string // テスト表示用の失敗種別
+        mode: "unauthenticated" | "missing_csrf" | "invalid_csrf" // リクエスト構築モード
+        expectedStatus: 401 | 403 // 期待するHTTPステータス
+        expectedCode: "UNAUTHENTICATED" | "INVALID_CSRF_TOKEN" // 期待するエラーコード
+    }
+
+    // テスト用の既存保存構成ID（UUID形式）
+    const existingBuildId = "11111111-1111-4111-8111-111111111111"
+
+    // 全変更系APIルートの一覧
+    const mutatingRoutes: MutatingRouteCase[] = [
+        {
+            method: "POST",
+            path: "/api/builds",
+            body: {name: "新規構成", parts: [{slotKey: "frame", partId: 1}]},
+        },
+        {
+            method: "PUT",
+            path: `/api/builds/${existingBuildId}`,
+            body: {
+                name: "更新構成",
+                version: 1,
+                parts: [{slotKey: "frame", partId: 1}],
+            },
+        },
+        {
+            method: "PATCH",
+            path: `/api/builds/${existingBuildId}`,
+            body: {name: "改名構成", version: 1},
+        },
+        {
+            method: "DELETE",
+            path: `/api/builds/${existingBuildId}`,
+            body: {version: 1},
+        },
+        {
+            method: "PUT",
+            path: "/api/config-order",
+            body: {items: ["config:1", "config:2", "config:3", "config:4"]},
+        },
+        {
+            method: "PATCH",
+            path: "/api/account",
+            body: {displayName: "新しい表示名"},
+        },
+        {
+            method: "DELETE",
+            path: "/api/account",
+            body: {},
+        },
+    ]
+
+    // 各変更系ルートへ適用する3種類の失敗パターン
+    const failureCases: AuthCsrfFailureCase[] = [
+        {
+            label: "未ログイン",
+            mode: "unauthenticated",
+            expectedStatus: 401,
+            expectedCode: "UNAUTHENTICATED",
+        },
+        {
+            label: "CSRFトークンなし",
+            mode: "missing_csrf",
+            expectedStatus: 403,
+            expectedCode: "INVALID_CSRF_TOKEN",
+        },
+        {
+            label: "CSRFトークン不正",
+            mode: "invalid_csrf",
+            expectedStatus: 403,
+            expectedCode: "INVALID_CSRF_TOKEN",
+        },
+    ]
+
+    // ルートと失敗パターンの全組み合わせ（7ルート×3パターン=21件）
+    const mutatingMatrix = mutatingRoutes.flatMap((route) =>
+        failureCases.map((failure) => ({
+            name: `${route.method} ${route.path} (${failure.label})`,
+            route,
+            failure,
+        })),
+    )
+
+    // 検証用のアプリ・リポジトリ群・変更系メソッドのスパイをまとめて生成
+    function createSpiedSecurityContext() {
+        const savedBuildRepository = new TestSavedBuildRepository()
+        const accountRepository = new TestAccountRepository()
+        const configOrderRepository = new TestConfigOrderRepository()
+        const app = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            savedBuildRepository,
+            accountRepository,
+            configOrderRepository,
+        })
+        const mutatingSpies = [
+            vi.spyOn(savedBuildRepository, "countAll"),
+            vi.spyOn(savedBuildRepository, "create"),
+            vi.spyOn(savedBuildRepository, "update"),
+            vi.spyOn(savedBuildRepository, "rename"),
+            vi.spyOn(savedBuildRepository, "delete"),
+            vi.spyOn(configOrderRepository, "save"),
+            vi.spyOn(accountRepository, "updateDisplayName"),
+            vi.spyOn(accountRepository, "deleteUser"),
+        ]
+        const readSpies = [
+            vi.spyOn(savedBuildRepository, "listAll"),
+            vi.spyOn(savedBuildRepository, "ensureInitialConfig"),
+            vi.spyOn(savedBuildRepository, "findById"),
+            vi.spyOn(configOrderRepository, "list"),
+        ]
+
+        return {app, mutatingSpies, readSpies}
+    }
+
+    // 全変更系ルートで未ログイン・CSRF欠落・CSRF不正を拒否しリポジトリ未呼び出しを保証
+    it.each(mutatingMatrix)(
+        "$name は拒否されリポジトリを呼ばない",
+        async ({route, failure}) => {
+            const {app, mutatingSpies} = createSpiedSecurityContext()
+            const bindings = createAuthBindings()
+            const csrf = await getAuthenticatedCsrfRequest(app, bindings)
+            const headers: Record<string, string> = {
+                "content-type": "application/json",
+            }
+            const payload: Record<string, unknown> = {...route.body}
+
+            // 未ログイン以外の失敗パターンでは認証済みセッションとCSRF Cookieを付与
+            if (failure.mode !== "unauthenticated") {
+                headers.cookie = csrf.cookie
+            }
+
+            // 未ログイン時は有効なCSRFトークンを本文に含めても401優先になることを確認
+            if (failure.mode === "unauthenticated") {
+                payload.csrfToken = csrf.csrfToken
+            // 不正トークン検証では署名不一致のトークンを本文へ設定
+            } else if (failure.mode === "invalid_csrf") {
+                payload.csrfToken = "invalid-csrf-token"
+            }
+
+            const response = await app.request(
+                route.path,
+                {
+                    method: route.method,
+                    headers,
+                    body: JSON.stringify(payload),
+                },
+                bindings,
+            )
+
+            expect(response.status).toBe(failure.expectedStatus)
+            expect(await response.json()).toMatchObject({
+                error: {code: failure.expectedCode},
+            })
+
+            for (const spy of mutatingSpies) {
+                expect(spy).not.toHaveBeenCalled()
+            }
+        },
+    )
+
+    // 認証必須の取得系ルートで未ログインを401拒否しリポジトリ未呼び出しを保証
+    it.each([
+        "/api/builds",
+        `/api/builds/${existingBuildId}`,
+        "/api/config-order",
+    ])(
+        "GET %s は未ログインを401拒否しリポジトリを呼ばない",
+        async (path) => {
+            const {app, readSpies} = createSpiedSecurityContext()
+            const response = await app.request(
+                path,
+                {method: "GET"},
+                createAuthBindings(),
+            )
+
+            expect(response.status).toBe(401)
+            expect(await response.json()).toMatchObject({
+                error: {code: "UNAUTHENTICATED"},
+            })
+
+            for (const spy of readSpies) {
+                expect(spy).not.toHaveBeenCalled()
+            }
+        },
+    )
+
+    // ちょうど65,537バイト（上限64KB+1バイト）のJSON本文を生成
+    function createOversizedJsonBody(): string {
+        const prefix = '{"pad":"' // JSON先頭
+        const suffix = '"}' // JSON末尾
+        const totalBytes = 65_537 // 上限64KBを1バイト超過するサイズ
+
+        return `${prefix}${"a".repeat(totalBytes - prefix.length - suffix.length)}${suffix}`
+    }
+
+    // 認証→本文サイズ→CSRF→スキーマ検証の優先順位を全変更系ルートで固定
+    it.each(mutatingRoutes)(
+        "$method $path は未ログイン+65,537バイト本文で401を優先",
+        async (route) => {
+            const {app, mutatingSpies} = createSpiedSecurityContext()
+            const oversizedBody = createOversizedJsonBody()
+            const response = await app.request(
+                route.path,
+                {
+                    method: route.method,
+                    headers: {"content-type": "application/json"},
+                    body: oversizedBody,
+                },
+                createAuthBindings(),
+            )
+
+            expect(new TextEncoder().encode(oversizedBody).byteLength).toBe(65_537)
+            expect(response.status).toBe(401)
+            expect(await response.json()).toMatchObject({
+                error: {code: "UNAUTHENTICATED"},
+            })
+
+            for (const spy of mutatingSpies) {
+                expect(spy).not.toHaveBeenCalled()
+            }
+        },
+    )
+
+    // ログイン済み+上限超過本文+CSRF欠落では本文サイズ制限の413をCSRFより優先
+    it.each(mutatingRoutes)(
+        "$method $path は認証済み+65,537バイト本文+CSRF欠落で413を優先",
+        async (route) => {
+            const {app, mutatingSpies} = createSpiedSecurityContext()
+            const bindings = createAuthBindings()
+            const csrf = await getAuthenticatedCsrfRequest(app, bindings)
+            const response = await app.request(
+                route.path,
+                {
+                    method: route.method,
+                    headers: {
+                        cookie: csrf.cookie,
+                        "content-type": "application/json",
+                    },
+                    body: createOversizedJsonBody(),
+                },
+                bindings,
+            )
+
+            expect(response.status).toBe(413)
+            expect(await response.json()).toMatchObject({
+                error: {code: "PAYLOAD_TOO_LARGE"},
+            })
+
+            for (const spy of mutatingSpies) {
+                expect(spy).not.toHaveBeenCalled()
+            }
+        },
+    )
+
+    // ログイン済み+許容サイズ+CSRF欠落+スキーマ不正ではCSRFの403をスキーマ検証より優先
+    it.each(mutatingRoutes)(
+        "$method $path は認証済み+CSRF欠落+不正本文で403を優先",
+        async (route) => {
+            const {app, mutatingSpies} = createSpiedSecurityContext()
+            const bindings = createAuthBindings()
+            const csrf = await getAuthenticatedCsrfRequest(app, bindings)
+            const response = await app.request(
+                route.path,
+                {
+                    method: route.method,
+                    headers: {
+                        cookie: csrf.cookie,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        name: 123,
+                        version: "invalid",
+                        parts: "invalid",
+                        items: "invalid",
+                        displayName: 999,
+                    }),
+                },
+                bindings,
+            )
+
+            expect(response.status).toBe(403)
+            expect(await response.json()).toMatchObject({
+                error: {code: "INVALID_CSRF_TOKEN"},
+            })
+
+            for (const spy of mutatingSpies) {
+                expect(spy).not.toHaveBeenCalled()
+            }
+        },
+    )
+})
+
+// 保存構成・並び順ルートの異常系組み合わせ（UUID不正・404・409・不存在パーツ・503）を検証
+describe("saved builds and mutating routes error combinations", () => {
+    const existingBuildId = "11111111-1111-4111-8111-111111111111" // 既存の保存構成UUID
+    const missingBuildId = "99999999-9999-4999-8999-999999999999" // 存在しない保存構成UUID
+
+    // 検証用のアプリ・リポジトリ群を生成
+    function createErrorTestContext() {
+        const savedBuildRepository = new TestSavedBuildRepository()
+        const configOrderRepository = new TestConfigOrderRepository()
+        const app = createApp({
+            catalogRepository: createRepository(),
+            authAdapter: createAuthAdapter(),
+            savedBuildRepository,
+            configOrderRepository,
+        })
+
+        return {app, savedBuildRepository, configOrderRepository}
+    }
+
+    // GET /api/builds/:id のUUID形式不正・不存在・スキーマ未適用を検証
+    it("GET /api/builds/:id のUUID不正は400、不存在は404、スキーマ未適用は503を返す", async () => {
+        const {app, savedBuildRepository} = createErrorTestContext()
+        const bindings = createAuthBindings()
+        const csrf = await getAuthenticatedCsrfRequest(app, bindings)
+
+        const invalidIdResponse = await app.request(
+            "/api/builds/not-a-uuid",
+            {method: "GET", headers: {cookie: csrf.cookie}},
+            bindings,
+        )
+        expect(invalidIdResponse.status).toBe(400)
+        expect(await invalidIdResponse.json()).toMatchObject({
+            error: {code: "INVALID_SAVED_BUILD_ID"},
+        })
+
+        const notFoundResponse = await app.request(
+            `/api/builds/${missingBuildId}`,
+            {method: "GET", headers: {cookie: csrf.cookie}},
+            bindings,
+        )
+        expect(notFoundResponse.status).toBe(404)
+        expect(await notFoundResponse.json()).toMatchObject({
+            error: {code: "SAVED_BUILD_NOT_FOUND"},
+        })
+
+        vi.spyOn(savedBuildRepository, "findById").mockRejectedValueOnce(
+            new Error("D1_ERROR: no such table: saved_builds"),
+        )
+        const schemaErrorResponse = await app.request(
+            `/api/builds/${existingBuildId}`,
+            {method: "GET", headers: {cookie: csrf.cookie}},
+            bindings,
+        )
+        expect(schemaErrorResponse.status).toBe(503)
+        expect(await schemaErrorResponse.json()).toMatchObject({
+            error: {code: "SAVED_BUILD_MIGRATION_REQUIRED"},
+        })
+    })
+
+    // PUT/PATCH/DELETE /api/builds/:id のUUID不正・不存在・競合の組み合わせを検証
+    it.each([
+        {
+            method: "PUT" as const,
+            validBody: {name: "更新構成", version: 1, parts: [{slotKey: "frame", partId: 1}]},
+            staleBody: {name: "更新構成", version: 99, parts: [{slotKey: "frame", partId: 1}]},
+        },
+        {
+            method: "PATCH" as const,
+            validBody: {name: "名称変更", version: 1},
+            staleBody: {name: "名称変更", version: 99},
+        },
+        {
+            method: "DELETE" as const,
+            validBody: {version: 1},
+            staleBody: {version: 99},
+        },
+    ])(
+        "$method /api/builds/:id はUUID不正で400、不存在で404、競合で409を返す",
+        async ({method, validBody, staleBody}) => {
+            const {app} = createErrorTestContext()
+            const bindings = createAuthBindings()
+            const csrf = await getAuthenticatedCsrfRequest(app, bindings)
+            const headers = {
+                cookie: csrf.cookie,
+                "content-type": "application/json",
+            }
+
+            const invalidIdResponse = await app.request(
+                "/api/builds/invalid-uuid",
+                {
+                    method,
+                    headers,
+                    body: JSON.stringify({...validBody, csrfToken: csrf.csrfToken}),
+                },
+                bindings,
+            )
+            expect(invalidIdResponse.status).toBe(400)
+            expect(await invalidIdResponse.json()).toMatchObject({
+                error: {code: "INVALID_SAVED_BUILD_ID"},
+            })
+
+            const notFoundResponse = await app.request(
+                `/api/builds/${missingBuildId}`,
+                {
+                    method,
+                    headers,
+                    body: JSON.stringify({...validBody, csrfToken: csrf.csrfToken}),
+                },
+                bindings,
+            )
+            expect(notFoundResponse.status).toBe(404)
+            expect(await notFoundResponse.json()).toMatchObject({
+                error: {code: "SAVED_BUILD_NOT_FOUND"},
+            })
+
+            const conflictResponse = await app.request(
+                `/api/builds/${existingBuildId}`,
+                {
+                    method,
+                    headers,
+                    body: JSON.stringify({...staleBody, csrfToken: csrf.csrfToken}),
+                },
+                bindings,
+            )
+            expect(conflictResponse.status).toBe(409)
+            expect(await conflictResponse.json()).toMatchObject({
+                error: {code: "SAVED_BUILD_CONFLICT"},
+            })
+        },
+    )
+
+    // 事前件数確認を通過した後に同時作成で上限超過エラーが発生した場合も409へ変換
+    it("POST /api/builds の同時作成上限超過エラーを409へ変換", async () => {
+        const {app, savedBuildRepository} = createErrorTestContext()
+        savedBuildRepository.allCount = 19
+        vi.spyOn(savedBuildRepository, "create").mockRejectedValueOnce(
+            new SavedBuildLimitExceededError(),
+        )
+        const bindings = createAuthBindings()
+        const csrf = await getAuthenticatedCsrfRequest(app, bindings)
+
+        const response = await app.request(
+            "/api/builds",
+            {
+                method: "POST",
+                headers: {
+                    cookie: csrf.cookie,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({
+                    name: "同時作成構成",
+                    parts: [{slotKey: "frame", partId: 1}],
+                    csrfToken: csrf.csrfToken,
+                }),
+            },
+            bindings,
+        )
+
+        expect(response.status).toBe(409)
+        expect(await response.json()).toMatchObject({
+            error: {code: "SAVED_BUILD_LIMIT_EXCEEDED"},
+        })
+    })
+
+    // 存在しないパーツIDを含む新規作成・更新を400 INVALID_SAVED_BUILD_PARTSへ変換
+    it("POST/PUT /api/builds は不存在パーツIDエラーを400とpartIds付きで返す", async () => {
+        const {app, savedBuildRepository} = createErrorTestContext()
+        vi.spyOn(savedBuildRepository, "create").mockRejectedValueOnce(
+            new MissingSavedBuildPartsError([999]),
+        )
+        vi.spyOn(savedBuildRepository, "update").mockRejectedValueOnce(
+            new MissingSavedBuildPartsError([888, 999]),
+        )
+        const bindings = createAuthBindings()
+        const csrf = await getAuthenticatedCsrfRequest(app, bindings)
+        const headers = {
+            cookie: csrf.cookie,
+            "content-type": "application/json",
+        }
+
+        const createResponse = await app.request(
+            "/api/builds",
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                    name: "不存在パーツ構成",
+                    parts: [{slotKey: "frame", partId: 999}],
+                    csrfToken: csrf.csrfToken,
+                }),
+            },
+            bindings,
+        )
+        expect(createResponse.status).toBe(400)
+        expect(await createResponse.json()).toMatchObject({
+            error: {
+                code: "INVALID_SAVED_BUILD_PARTS",
+                partIds: [999],
+            },
+        })
+
+        const updateResponse = await app.request(
+            `/api/builds/${existingBuildId}`,
+            {
+                method: "PUT",
+                headers,
+                body: JSON.stringify({
+                    name: "不存在パーツ更新",
+                    version: 1,
+                    parts: [{slotKey: "frame", partId: 888}],
+                    csrfToken: csrf.csrfToken,
+                }),
+            },
+            bindings,
+        )
+        expect(updateResponse.status).toBe(400)
+        expect(await updateResponse.json()).toMatchObject({
+            error: {
+                code: "INVALID_SAVED_BUILD_PARTS",
+                partIds: [888, 999],
+            },
+        })
+    })
+
+    // 変更系ルートでDBスキーマ未適用エラーが発生した場合に503へ変換
+    it.each([
+        {
+            method: "POST" as const,
+            path: "/api/builds",
+            body: {name: "新規構成", parts: [{slotKey: "frame", partId: 1}]},
+            expectedCode: "SAVED_BUILD_MIGRATION_REQUIRED",
+            // 構成作成時にスキーマ未適用エラーを送出
+            setup: (
+                savedBuildRepository: TestSavedBuildRepository,
+                _configOrderRepository: TestConfigOrderRepository,
+            ) => {
+                vi.spyOn(savedBuildRepository, "create").mockRejectedValueOnce(
+                    new Error("D1_ERROR: no such table: saved_builds"),
+                )
+            },
+        },
+        {
+            method: "PUT" as const,
+            path: `/api/builds/${existingBuildId}`,
+            body: {name: "更新構成", version: 1, parts: [{slotKey: "frame", partId: 1}]},
+            expectedCode: "SAVED_BUILD_MIGRATION_REQUIRED",
+            // 構成更新時にスキーマ未適用エラーを送出
+            setup: (
+                savedBuildRepository: TestSavedBuildRepository,
+                _configOrderRepository: TestConfigOrderRepository,
+            ) => {
+                vi.spyOn(savedBuildRepository, "update").mockRejectedValueOnce(
+                    new Error("D1_ERROR: no such table: saved_builds"),
+                )
+            },
+        },
+        {
+            method: "PATCH" as const,
+            path: `/api/builds/${existingBuildId}`,
+            body: {name: "改名構成", version: 1},
+            expectedCode: "SAVED_BUILD_MIGRATION_REQUIRED",
+            // 構成名変更時にスキーマ未適用エラーを送出
+            setup: (
+                savedBuildRepository: TestSavedBuildRepository,
+                _configOrderRepository: TestConfigOrderRepository,
+            ) => {
+                vi.spyOn(savedBuildRepository, "rename").mockRejectedValueOnce(
+                    new Error("D1_ERROR: no such table: saved_builds"),
+                )
+            },
+        },
+        {
+            method: "DELETE" as const,
+            path: `/api/builds/${existingBuildId}`,
+            body: {version: 1},
+            expectedCode: "SAVED_BUILD_MIGRATION_REQUIRED",
+            // 構成削除時にスキーマ未適用エラーを送出
+            setup: (
+                savedBuildRepository: TestSavedBuildRepository,
+                _configOrderRepository: TestConfigOrderRepository,
+            ) => {
+                vi.spyOn(savedBuildRepository, "delete").mockRejectedValueOnce(
+                    new Error("D1_ERROR: no such table: saved_builds"),
+                )
+            },
+        },
+        {
+            method: "PUT" as const,
+            path: "/api/config-order",
+            body: {items: ["config:1"]},
+            expectedCode: "CONFIG_ORDER_MIGRATION_REQUIRED",
+            // 表示順保存時にスキーマ未適用エラーを送出
+            setup: (
+                _savedBuildRepository: TestSavedBuildRepository,
+                configOrderRepository: TestConfigOrderRepository,
+            ) => {
+                vi.spyOn(configOrderRepository, "save").mockRejectedValueOnce(
+                    new ConfigOrderMigrationRequiredError(),
+                )
+            },
+        },
+    ])(
+        "$method $path はスキーマ未適用エラー時に503を返す",
+        async ({method, path, body, expectedCode, setup}) => {
+            const {app, savedBuildRepository, configOrderRepository} =
+                createErrorTestContext()
+            setup(savedBuildRepository, configOrderRepository)
+            const bindings = createAuthBindings()
+            const csrf = await getAuthenticatedCsrfRequest(app, bindings)
+
+            const response = await app.request(
+                path,
+                {
+                    method,
+                    headers: {
+                        cookie: csrf.cookie,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify({...body, csrfToken: csrf.csrfToken}),
+                },
+                bindings,
+            )
+
+            expect(response.status).toBe(503)
+            expect(await response.json()).toMatchObject({
+                error: {code: expectedCode},
+            })
+        },
+    )
 })

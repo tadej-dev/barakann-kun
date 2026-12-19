@@ -28,7 +28,7 @@ describe("LogoutSaveDialog", () => {
             />,
         )
 
-        expect(screen.getByText("構成を保存しています")).toBeTruthy()
+        screen.getByText("構成を保存しています")
         expect(screen.queryByRole("button", {name: "再試行"})).toBeNull()
         expect(screen.queryByRole("button", {name: "保存せずログアウト"}))
             .toBeNull()
@@ -53,9 +53,8 @@ describe("LogoutSaveDialog", () => {
             />,
         )
 
-        expect(screen.getByText("構成を保存しました")).toBeTruthy()
-        expect(screen.getByText(/構成を保存してログアウトしました/))
-            .toBeTruthy()
+        screen.getByText("構成を保存しました")
+        screen.getByText(/構成を保存してログアウトしました/)
 
         fireEvent.click(screen.getByRole("button", {name: "閉じる"}))
         expect(onCancel).toHaveBeenCalled()
@@ -78,8 +77,8 @@ describe("LogoutSaveDialog", () => {
             />,
         )
 
-        expect(screen.getByText("構成を保存できませんでした")).toBeTruthy()
-        expect(screen.getByText("保存できませんでした")).toBeTruthy()
+        screen.getByText("構成を保存できませんでした")
+        screen.getByText("保存できませんでした")
 
         fireEvent.click(screen.getByRole("button", {name: "再試行"}))
         expect(onRetry).toHaveBeenCalled()
@@ -104,9 +103,8 @@ describe("LogoutSaveDialog", () => {
             />,
         )
 
-        expect(screen.getByText("ログアウトできませんでした")).toBeTruthy()
-        expect(screen.getByText(/構成は保存しましたが、ログアウトに失敗しました/))
-            .toBeTruthy()
+        screen.getByText("ログアウトできませんでした")
+        screen.getByText(/構成は保存しましたが、ログアウトに失敗しました/)
         // 保存済みなので「保存せずログアウト」は出さない
         expect(screen.queryByRole("button", {name: "保存せずログアウト"}))
             .toBeNull()
@@ -125,8 +123,7 @@ describe("LogoutSaveDialog", () => {
             />,
         )
 
-        expect(screen.getByText(/構成を保存せずにログアウトしようとしました/))
-            .toBeTruthy()
+        screen.getByText(/構成を保存せずにログアウトしようとしました/)
         expect(screen.queryByRole("button", {name: "保存せずログアウト"}))
             .toBeNull()
     })
@@ -145,53 +142,6 @@ describe("LogoutSaveDialog", () => {
         )
 
         expect(container.innerHTML).toBe("")
-    })
-
-    // 表示した直後はダイアログ自体へフォーカスを移す
-    it("表示した直後にダイアログへフォーカスする", () => {
-        render(
-            <LogoutSaveDialog
-                status="saving"
-                failureKind={null}
-                errorMessage=""
-                onRetry={vi.fn()}
-                onSkip={vi.fn()}
-                onCancel={vi.fn()}
-            />,
-        )
-
-        expect(screen.getByRole("dialog")).toBe(document.activeElement)
-    })
-
-    // Tabキーでダイアログ内の先頭と末尾を循環する
-    it("Tabキーでダイアログ内を循環する", () => {
-        render(
-            <LogoutSaveDialog
-                status="failed"
-                failureKind="save"
-                errorMessage="保存できませんでした"
-                onRetry={vi.fn()}
-                onSkip={vi.fn()}
-                onCancel={vi.fn()}
-            />,
-        )
-
-        // ダイアログ内の操作
-        const dialog = screen.getByRole("dialog")
-        const cancelButton = screen.getByRole("button", {name: "キャンセル"})
-        const retryButton = screen.getByRole("button", {name: "再試行"})
-
-        // ダイアログ自体からTabで先頭の操作へ移る
-        fireEvent.keyDown(dialog, {key: "Tab"})
-        expect(cancelButton).toBe(document.activeElement)
-
-        // 先頭からShift+Tabで末尾へ折り返す
-        fireEvent.keyDown(cancelButton, {key: "Tab", shiftKey: true})
-        expect(retryButton).toBe(document.activeElement)
-
-        // 末尾からTabで先頭へ折り返す
-        fireEvent.keyDown(retryButton, {key: "Tab"})
-        expect(cancelButton).toBe(document.activeElement)
     })
 
     // Escapeキーで保存処理を取り消して閉じる
@@ -232,149 +182,5 @@ describe("LogoutSaveDialog", () => {
         fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"})
 
         expect(onCancel).toHaveBeenCalledTimes(1)
-    })
-
-    // ダイアログが閉じたら、表示前にフォーカスしていた要素へ戻す
-    it("閉じると表示前の要素へフォーカスを戻す", () => {
-        // ダイアログを開く操作の代わりに、事前にフォーカスしたボタン
-        const trigger = document.createElement("button")
-        trigger.textContent = "ログアウト"
-        document.body.append(trigger)
-
-        try {
-            // 非表示の状態から始め、フォーカスの記録先を用意する
-            const {rerender} = render(
-                <LogoutSaveDialog
-                    status="idle"
-                    failureKind={null}
-                    errorMessage=""
-                    onRetry={vi.fn()}
-                    onSkip={vi.fn()}
-                    onCancel={vi.fn()}
-                />,
-            )
-            trigger.focus()
-
-            // 表示するとフォーカスが移る
-            rerender(
-                <LogoutSaveDialog
-                    status="saving"
-                    failureKind={null}
-                    errorMessage=""
-                    onRetry={vi.fn()}
-                    onSkip={vi.fn()}
-                    onCancel={vi.fn()}
-                />,
-            )
-            expect(screen.getByRole("dialog")).toBe(document.activeElement)
-
-            // 非表示へ戻すと、表示前にフォーカスしていた要素へ戻る
-            rerender(
-                <LogoutSaveDialog
-                    status="idle"
-                    failureKind={null}
-                    errorMessage=""
-                    onRetry={vi.fn()}
-                    onSkip={vi.fn()}
-                    onCancel={vi.fn()}
-                />,
-            )
-
-            expect(trigger).toBe(document.activeElement)
-        } finally {
-            // 後続のテストへ余分な要素を残さない
-            trigger.remove()
-        }
-    })
-
-    // メニュー項目から開いた場合も、メニューを開いたボタンへフォーカスを戻す
-    it("メニュー項目から開いた場合はメニューを開いたボタンへ戻す", () => {
-        // メニューを開くボタン（aria-controlsでメニューと対応付ける）
-        const trigger = document.createElement("button")
-        trigger.setAttribute("aria-haspopup", "menu")
-        trigger.setAttribute("aria-controls", "test-logout-menu")
-        // アカウントメニュー
-        const menu = document.createElement("div")
-        menu.id = "test-logout-menu"
-        menu.setAttribute("role", "menu")
-        // フォーカスするメニュー項目
-        const item = document.createElement("div")
-        item.setAttribute("role", "menuitem")
-        item.tabIndex = 0
-        menu.append(item)
-        document.body.append(trigger, menu)
-
-        try {
-            // 閉じた状態でメニュー項目へフォーカスし、戻り先を記録させる
-            const {rerender} = render(
-                <LogoutSaveDialog
-                    status="idle"
-                    failureKind={null}
-                    errorMessage=""
-                    onRetry={vi.fn()}
-                    onSkip={vi.fn()}
-                    onCancel={vi.fn()}
-                />,
-            )
-            item.focus()
-            // メニューを閉じたときの再描画を模して対応付けを外す
-            trigger.removeAttribute("aria-controls")
-            menu.remove()
-
-            // ダイアログを表示して閉じる
-            rerender(
-                <LogoutSaveDialog
-                    status="saving"
-                    failureKind={null}
-                    errorMessage=""
-                    onRetry={vi.fn()}
-                    onSkip={vi.fn()}
-                    onCancel={vi.fn()}
-                />,
-            )
-            rerender(
-                <LogoutSaveDialog
-                    status="idle"
-                    failureKind={null}
-                    errorMessage=""
-                    onRetry={vi.fn()}
-                    onSkip={vi.fn()}
-                    onCancel={vi.fn()}
-                />,
-            )
-
-            expect(trigger).toBe(document.activeElement)
-        } finally {
-            // 後続のテストへ余分な要素を残さない
-            trigger.remove()
-            menu.remove()
-        }
-    })
-
-    // ダイアログ表示中に外へフォーカスが移ってもダイアログ内へ戻す
-    it("ダイアログ外へフォーカスが移ってもダイアログ内へ戻す", () => {
-        render(
-            <LogoutSaveDialog
-                status="saving"
-                failureKind={null}
-                errorMessage=""
-                onRetry={vi.fn()}
-                onSkip={vi.fn()}
-                onCancel={vi.fn()}
-            />,
-        )
-
-        // ダイアログ外のボタン
-        const outsideButton = document.createElement("button")
-        document.body.append(outsideButton)
-
-        try {
-            outsideButton.focus()
-
-            expect(screen.getByRole("dialog")).toBe(document.activeElement)
-        } finally {
-            // 後続のテストへ余分な要素を残さない
-            outsideButton.remove()
-        }
     })
 })

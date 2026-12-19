@@ -1,9 +1,11 @@
 import {afterEach, describe, expect, it, vi} from "vitest"
 
 import {
+    createSavedBuild,
     deleteSavedBuild,
     fetchSavedBuilds,
     renameSavedBuild,
+    SavedBuildApiError,
     updateSavedBuild,
 } from "@/api/savedBuilds"
 
@@ -211,5 +213,229 @@ describe("savedBuilds API", () => {
         await expect(fetchSavedBuilds()).rejects.toThrow(
             "保存構成のパーツ情報を解釈できませんでした",
         )
+    })
+
+    // 新規作成のPOSTで名前・パーツ・CSRFトークンを送信し、検証済み構成を取得
+    it("新規作成はPOSTで名前・パーツ・CSRFトークンを送り構成を返す", async () => {
+        // 中断通知用のAbortController
+        const controller = new AbortController()
+        // CSRF取得と構成作成の応答を順に返すモック
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(csrfResponse())
+            .mockResolvedValueOnce(jsonResponse(BUILD, 201))
+        vi.stubGlobal("fetch", fetchMock)
+
+        // 送信するパーツ一覧
+        const parts = [{slotKey: "frame", partId: 1}]
+
+        await expect(
+            createSavedBuild(BUILD.name, parts, controller.signal),
+        ).resolves.toEqual(BUILD)
+
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+        expect(fetchMock).toHaveBeenNthCalledWith(
+            2,
+            "/api/builds",
+            expect.objectContaining({
+                method: "POST",
+                credentials: "same-origin",
+                signal: controller.signal,
+                headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    name: BUILD.name,
+                    parts,
+                    csrfToken: "csrf-token",
+                }),
+            }),
+        )
+    })
+
+    // 新規作成でキャッシュ済みCSRFが403不一致のときは再取得して1回再試行
+    it("新規作成でキャッシュ済みCSRFが403不一致のときは再取得して再試行する", async () => {
+        // 2回目に作成される構成
+        const secondBuild = {
+            ...BUILD,
+            id: "22222222-2222-4222-8222-222222222222",
+            name: "ロングライド用",
+        }
+        // 1回目作成でキャッシュ作成・2回目403・CSRF再取得・再試行成功のモック
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(csrfResponse())
+            .mockResolvedValueOnce(jsonResponse(BUILD, 201))
+            .mockResolvedValueOnce(jsonResponse({
+                error: {
+                    code: "INVALID_CSRF_TOKEN",
+                    message: "不正なリクエストです",
+                },
+            }, 403))
+            .mockResolvedValueOnce(jsonResponse({csrfToken: "fresh-csrf"}))
+            .mockResolvedValueOnce(jsonResponse(secondBuild, 201))
+        vi.stubGlobal("fetch", fetchMock)
+
+        await createSavedBuild(BUILD.name, [{slotKey: "frame", partId: 1}])
+        await expect(
+            createSavedBuild(secondBuild.name, [{slotKey: "frame", partId: 2}]),
+        ).resolves.toEqual(secondBuild)
+
+        expect(fetchMock).toHaveBeenCalledTimes(5)
+        expect(fetchMock).toHaveBeenNthCalledWith(
+            5,
+            "/api/builds",
+            expect.objectContaining({
+                method: "POST",
+                body: JSON.stringify({
+                    name: secondBuild.name,
+                    parts: [{slotKey: "frame", partId: 2}],
+                    csrfToken: "fresh-csrf",
+                }),
+            }),
+        )
+    })
+
+    // 新規作成の409・400エラーはエラーコード・メッセージ・partIdsを保持して例外化
+    it("新規作成の409・400エラーをコードとパーツID付きで例外化する", async () => {
+        // 409上限超過と400不正パーツIDを順に返すモック
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(csrfResponse())
+            .mockResolvedValueOnce(jsonResponse({
+                error: {
+                    code: "SAVED_BUILD_LIMIT_EXCEEDED",
+                    message: "保存できる構成は20件までです",
+                },
+            }, 409))
+            .mockResolvedValueOnce(jsonResponse({
+                error: {
+                    code: "INVALID_PART_IDS",
+                    message: "存在しないパーツが含まれています",
+                    partIds: [999],
+                },
+            }, 400))
+        vi.stubGlobal("fetch", fetchMock)
+
+        await expect(createSavedBuild("上限超過", [])).rejects.toMatchObject({
+            name: "SavedBuildApiError",
+            code: "SAVED_BUILD_LIMIT_EXCEEDED",
+            message: "保存できる構成は20件までです",
+            partIds: [],
+        })
+
+        // 400応答で返される例外の検証
+        const invalidPartsError = await createSavedBuild(
+            "不正パーツ",
+            [{slotKey: "frame", partId: 999}],
+        ).catch((error: unknown) => error)
+
+        expect(invalidPartsError).toBeInstanceOf(SavedBuildApiError)
+        expect(invalidPartsError).toMatchObject({
+            code: "INVALID_PART_IDS",
+            message: "存在しないパーツが含まれています",
+            partIds: [999],
+        })
+    })
+
+    // 新規作成の500非JSON応答は既定メッセージのSavedBuildApiErrorへ変換
+    it("新規作成の500非JSON応答は既定メッセージで例外化する", async () => {
+        // CSRF取得と500非JSON応答を順に返すモック
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(csrfResponse())
+            .mockResolvedValueOnce(new Response("Internal Server Error", {
+                status: 500,
+                headers: {"content-type": "text/plain"},
+            }))
+        vi.stubGlobal("fetch", fetchMock)
+
+        await expect(createSavedBuild("障害時", [])).rejects.toMatchObject({
+            name: "SavedBuildApiError",
+            code: null,
+            message: "構成の保存に失敗しました",
+            partIds: [],
+        })
+    })
+
+    // 一覧件数・パーツ件数・ID長・日時長・構成名文字数の上限境界を検証
+    it("レスポンス検証の上限ちょうどを受理し上限+1を拒否する", async () => {
+        // 一覧20件は受理し21件は上限超過として拒否
+        const maxBuilds = Array.from({length: 20}, (_, index) => ({
+            ...BUILD,
+            id: `build-${index}`,
+        }))
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(maxBuilds)))
+        await expect(fetchSavedBuilds()).resolves.toHaveLength(20)
+
+        const overBuilds = [
+            ...maxBuilds,
+            {...BUILD, id: "build-20"},
+        ]
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(overBuilds)))
+        await expect(fetchSavedBuilds()).rejects.toThrow(SavedBuildApiError)
+
+        // パーツ100件は受理し101件は拒否
+        const maxParts = Array.from({length: 100}, (_, index) => ({
+            slotKey: `slot_${index}`,
+            partId: index + 1,
+            price: 1000,
+            weight: 100,
+        }))
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            jsonResponse([{...BUILD, parts: maxParts}]),
+        ))
+        await expect(fetchSavedBuilds()).resolves.toHaveLength(1)
+
+        const overParts = [
+            ...maxParts,
+            {slotKey: "slot_100", partId: 101, price: 1000, weight: 100},
+        ]
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            jsonResponse([{...BUILD, parts: overParts}]),
+        ))
+        await expect(fetchSavedBuilds()).rejects.toThrow(SavedBuildApiError)
+
+        // ID長200文字は受理し201文字は拒否
+        const maxId = "a".repeat(200)
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            jsonResponse([{...BUILD, id: maxId}]),
+        ))
+        await expect(fetchSavedBuilds()).resolves.toHaveLength(1)
+
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            jsonResponse([{...BUILD, id: "a".repeat(201)}]),
+        ))
+        await expect(fetchSavedBuilds()).rejects.toThrow(SavedBuildApiError)
+
+        // 日時長64文字は受理し65文字は拒否
+        const maxTimestamp = "2026-08-10T00:00:00.000Z".padEnd(64, "0")
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            jsonResponse([{...BUILD, createdAt: maxTimestamp, updatedAt: maxTimestamp}]),
+        ))
+        await expect(fetchSavedBuilds()).resolves.toHaveLength(1)
+
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            jsonResponse([{...BUILD, createdAt: `${maxTimestamp}0`}]),
+        ))
+        await expect(fetchSavedBuilds()).rejects.toThrow(SavedBuildApiError)
+
+        // 構成名はBMP・絵文字ともに50文字を受理し51文字を拒否
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            jsonResponse([{...BUILD, name: "あ".repeat(50)}]),
+        ))
+        await expect(fetchSavedBuilds()).resolves.toHaveLength(1)
+
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            jsonResponse([{...BUILD, name: "あ".repeat(51)}]),
+        ))
+        await expect(fetchSavedBuilds()).rejects.toThrow(SavedBuildApiError)
+
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            jsonResponse([{...BUILD, name: "🚲".repeat(50)}]),
+        ))
+        await expect(fetchSavedBuilds()).resolves.toHaveLength(1)
+
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            jsonResponse([{...BUILD, name: "🚲".repeat(51)}]),
+        ))
+        await expect(fetchSavedBuilds()).rejects.toThrow(SavedBuildApiError)
     })
 })

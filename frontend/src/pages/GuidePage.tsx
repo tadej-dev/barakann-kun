@@ -1,5 +1,10 @@
+import {AUTO_SAVE_DELAY_MS} from "@/features/simulator/useConfigAutoSave"
+
+// 自動保存までの待ち時間（秒）
+const AUTO_SAVE_DELAY_SECONDS = AUTO_SAVE_DELAY_MS / 1000
+
 // 使い方画面
-// 未ログインとログインの保存先、構成の引き継ぎとログアウト時の保存を説明する。
+// 未ログインとログインの保存先、構成の引き継ぎとログアウト時の保存を説明
 export function GuidePage() {
     return (
         <div className="bg-slate-50 text-slate-900">
@@ -129,7 +134,7 @@ export function GuidePage() {
                                 すべての構成を削除すると、「構成1」が自動で作られます。
                             </li>
                             <li>
-                                パーツの変更は約0.8秒後に自動で保存されます。
+                                パーツの変更は約{AUTO_SAVE_DELAY_SECONDS}秒後に自動で保存されます。
                             </li>
                             <li>
                                 自動保存に失敗したときは、自動で再試行されます。

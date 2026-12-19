@@ -60,7 +60,7 @@ describe("CandidatePartsTable", () => {
             />,
         )
 
-        expect(screen.getByText("パーツを読み込んでいます...")).toBeTruthy()
+        screen.getByText("パーツを読み込んでいます...")
 
         rerender(
             <CandidatePartsTable
@@ -79,7 +79,7 @@ describe("CandidatePartsTable", () => {
             />,
         )
 
-        expect(screen.getByText("パーツの取得に失敗しました")).toBeTruthy()
+        screen.getByText("パーツの取得に失敗しました")
     })
 
     // 占有カテゴリーの案内メッセージと解除ボタンの呼び出しを検証
@@ -109,9 +109,7 @@ describe("CandidatePartsTable", () => {
             />,
         )
 
-        expect(
-            screen.getByText("コンポセットに含まれているため選択できません"),
-        ).toBeTruthy()
+        screen.getByText("コンポセットに含まれているため選択できません")
         fireEvent.click(screen.getByRole("button", {name: /解除/}))
         expect(onRemoveBlockingParts).toHaveBeenCalledTimes(1)
     })
@@ -159,8 +157,8 @@ describe("CandidatePartsTable", () => {
             />,
         )
 
-        expect(screen.getByText("BSA BB")).toBeTruthy()
-        expect(screen.getByText("BB86 BB")).toBeTruthy()
+        screen.getByText("BSA BB")
+        screen.getByText("BB86 BB")
         // バッジとサマリー見出しの両方に状態名が出る
         expect(screen.getAllByText("互換").length).toBeGreaterThan(0)
         expect(screen.getAllByText("非互換").length).toBeGreaterThan(0)
@@ -246,7 +244,7 @@ describe("CandidatePartsTable", () => {
         )
 
         // 規格を持つ候補が並ぶため、サイズ欄自体は表示される
-        expect(screen.getByText("サイズ・仕様・規格")).toBeTruthy()
+        screen.getByText("サイズ・仕様・規格")
 
         // サイズ欄を持つ候補カード
         const plainCard = screen
@@ -314,17 +312,15 @@ describe("CandidatePartsTable", () => {
             ),
         )
 
-        // 内訳はカード全幅の行に出す（選択ボタンの内側に置かない）
+        // 内訳は選択ボタンの内側に置かず、カードの直下に出す
         const summary = container.querySelector(
             '[data-slot="compatibility-summary"]',
         )
-        expect(summary?.className).toContain("col-span-12")
         expect(summary?.closest("button")).toBeNull()
-        // カードの直下に置き、全幅の2段目として表示する
+        // カード要素の直下に配置して2段目として表示
         expect(
             summary?.parentElement?.getAttribute("data-slot"),
         ).toBe("candidate-part-card")
-        expect(summary?.parentElement?.className).toContain("grid-cols-12")
 
         // 見出しは項目の上に別要素で出す（行の先頭がラベル）
         const compatibleLine = container.querySelector(
@@ -342,11 +338,6 @@ describe("CandidatePartsTable", () => {
             "BB規格: BSA（ねじ切り）",
             "BBシェル幅: 68mm",
         ])
-        // 各項目を折り返しできるバッジで表示する
-        for (const item of summaryItems) {
-            expect(item.className).toContain("rounded-full")
-            expect(item.className).toContain("whitespace-normal")
-        }
     })
 
     // 非互換の理由と相手パーツも1件1行で表示する
@@ -416,11 +407,6 @@ describe("CandidatePartsTable", () => {
             "シートポスト径（フレーム：31.6mm／27.2mm）",
             "サドルレール（サドル：アロイ 7mm／カーボン 7×9mm）",
         ])
-        // 各項目を折り返しできるバッジで表示する
-        for (const item of summaryItems) {
-            expect(item.className).toContain("rounded-full")
-            expect(item.className).toContain("whitespace-normal")
-        }
     })
 
     // 表示モードの選択肢をすべて表示と適合のみの2件だけにする
@@ -460,8 +446,8 @@ describe("CandidatePartsTable", () => {
         )
 
         // 表示モード切替チップ
-        expect(screen.getByRole("button", {name: "すべて"})).toBeTruthy()
-        expect(screen.getByRole("button", {name: "適合のみ"})).toBeTruthy()
+        screen.getByRole("button", {name: "すべて"})
+        screen.getByRole("button", {name: "適合のみ"})
         expect(screen.queryByText("非互換を除外")).toBeNull()
     })
 

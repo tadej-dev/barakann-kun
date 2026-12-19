@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 import {cleanup, render, screen} from "@testing-library/react"
-import {afterEach, describe, expect, it} from "vitest"
+import {afterEach, describe, it} from "vitest"
 
+import {AUTO_SAVE_DELAY_MS} from "@/features/simulator/useConfigAutoSave"
 import {GuidePage} from "@/pages/GuidePage"
 
 // テストごとに描画したDOMを破棄
@@ -14,28 +15,25 @@ describe("GuidePage", () => {
     it("見出しと保存先を表示する", () => {
         render(<GuidePage />)
 
-        expect(screen.getByRole("heading", {name: "使い方"})).toBeTruthy()
-        expect(screen.getByText(/1台の端末を1人で使う前提/)).toBeTruthy()
-        expect(screen.getByText("ブラウザ（localStorage）")).toBeTruthy()
-        expect(screen.getByText("アカウント（サーバー）")).toBeTruthy()
+        screen.getByRole("heading", {name: "使い方"})
+        screen.getByText(/1台の端末を1人で使う前提/)
+        screen.getByText("ブラウザ（localStorage）")
+        screen.getByText("アカウント（サーバー）")
     })
 
     // 引き継ぎとログアウト時の保存を説明
     it("引き継ぎとログアウト保存を説明する", () => {
         render(<GuidePage />)
 
-        expect(screen.getByRole("heading", {name: /ログインすると/}))
-            .toBeTruthy()
-        expect(screen.getByRole("heading", {name: /ログアウトすると/}))
-            .toBeTruthy()
-        expect(screen.getByText(/最大20件/)).toBeTruthy()
-        expect(screen.getByText(/約0.8秒後/)).toBeTruthy()
-        expect(screen.getByText(/新規の構成（残り枠に収まる構成）が選ばれています/))
-            .toBeTruthy()
-        expect(screen.getByText(/アカウントの構成で置き換えます/)).toBeTruthy()
+        screen.getByRole("heading", {name: /ログインすると/})
+        screen.getByRole("heading", {name: /ログアウトすると/})
+        screen.getByText(/最大20件/)
+        // 自動保存の待ち時間表示が実装定数と一致することを保証
+        screen.getByText(new RegExp(`約${AUTO_SAVE_DELAY_MS / 1000}秒後`))
+        screen.getByText(/新規の構成（残り枠に収まる構成）が選ばれています/)
+        screen.getByText(/アカウントの構成で置き換えます/)
         // 引き継ぎに失敗した構成はブラウザへ残す
-        expect(screen.getByText(/引き継ぎに失敗した構成が残っている場合/))
-            .toBeTruthy()
-        expect(screen.getByText(/自動で再試行されます/)).toBeTruthy()
+        screen.getByText(/引き継ぎに失敗した構成が残っている場合/)
+        screen.getByText(/自動で再試行されます/)
     })
 })

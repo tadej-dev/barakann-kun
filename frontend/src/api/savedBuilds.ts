@@ -118,9 +118,15 @@ export function isSavedBuildId(value: unknown): value is string {
 
 // 構成名として受け付ける1〜50文字の文字列か判定
 function isSavedBuildText(value: unknown): value is string {
-    return typeof value === "string" &&
-        value.length > 0 &&
-        value.length <= 50
+    // 文字列以外は構成名として受け付けない
+    if (typeof value !== "string") {
+        return false
+    }
+
+    // サロゲートペアを1文字として数えた文字数（サーバーのsavedBuildNameSchemaと同じ基準）
+    const length = Array.from(value).length
+
+    return length > 0 && length <= 50
 }
 
 // 保存日時として受け付ける1〜64文字の文字列か判定

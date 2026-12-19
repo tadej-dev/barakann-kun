@@ -231,10 +231,27 @@ const SPEC_VALUE_CASES: SpecValueCase[] = [
     specCase(FRAME_CATEGORY_ID, "max_tire_width_mm", "abc", "数値でない"),
     specCase(FRAME_CATEGORY_ID, "max_tire_width_mm", "0", "正の数でない"),
     specCase(FRAME_CATEGORY_ID, "max_tire_width_mm", "-1", "正の数でない"),
+    // 単一寸法(mm)は16進・指数・先頭プラス・先頭ゼロ埋め・カンマ区切りを拒否
+    specCase(FRAME_CATEGORY_ID, "max_tire_width_mm", "0x44", "数値でない"),
+    specCase(FRAME_CATEGORY_ID, "max_tire_width_mm", "1e2", "数値でない"),
+    specCase(FRAME_CATEGORY_ID, "max_tire_width_mm", "+68", "数値でない"),
+    specCase(FRAME_CATEGORY_ID, "max_tire_width_mm", "068", "数値でない"),
+    specCase(FRAME_CATEGORY_ID, "max_tire_width_mm", "32, 40", "数値でない"),
+    // 複数寸法を許可するBBシェル幅でも要素の16進・指数・先頭プラス・先頭ゼロ埋めは拒否
+    specCase(FRAME_CATEGORY_ID, "bb_shell_width_mm", "68, 0x44", "数値でない"),
+    specCase(FRAME_CATEGORY_ID, "bb_shell_width_mm", "68, 1e2", "数値でない"),
+    specCase(FRAME_CATEGORY_ID, "bb_shell_width_mm", "68, +73", "数値でない"),
+    specCase(FRAME_CATEGORY_ID, "bb_shell_width_mm", "68, 073", "数値でない"),
     // フレームの重量(g)は正の整数だけを許可
     specCase(FRAME_CATEGORY_ID, "frame_weight_g", "abc", "整数でない"),
     specCase(FRAME_CATEGORY_ID, "frame_weight_g", "0", "正の整数でない"),
     specCase(FRAME_CATEGORY_ID, "frame_weight_g", "-1", "正の整数でない"),
+    // 重量(g)も16進・指数・先頭プラス・先頭ゼロ埋め・カンマ区切りを拒否
+    specCase(FRAME_CATEGORY_ID, "frame_weight_g", "0x44", "整数でない"),
+    specCase(FRAME_CATEGORY_ID, "frame_weight_g", "1e2", "整数でない"),
+    specCase(FRAME_CATEGORY_ID, "frame_weight_g", "+68", "整数でない"),
+    specCase(FRAME_CATEGORY_ID, "frame_weight_g", "068", "整数でない"),
+    specCase(FRAME_CATEGORY_ID, "frame_weight_g", "700, 800", "整数でない"),
     // フロントフォークの重量(g)は正の整数だけを許可
     specCase(FRAME_CATEGORY_ID, "fork_weight_g", "abc", "整数でない"),
     specCase(FRAME_CATEGORY_ID, "fork_weight_g", "0", "正の整数でない"),
@@ -266,9 +283,19 @@ const SPEC_VALUE_CASES: SpecValueCase[] = [
     specCase(CHAIN_CATEGORY_ID, "drivetrain_speed", "abc", "整数でない"),
     specCase(CHAIN_CATEGORY_ID, "drivetrain_speed", "0", "正の整数でない"),
     specCase(CHAIN_CATEGORY_ID, "drivetrain_speed", "-1", "正の整数でない"),
-    // チェーンリング枚数は1〜3の整数だけを許可
+    // 対応段数の複数値でも16進・指数・先頭プラス・先頭ゼロ埋めは拒否
+    specCase(CHAIN_CATEGORY_ID, "drivetrain_speed", "11, 0xc", "整数でない"),
+    specCase(CHAIN_CATEGORY_ID, "drivetrain_speed", "11, 1e1", "整数でない"),
+    specCase(CHAIN_CATEGORY_ID, "drivetrain_speed", "11, +12", "整数でない"),
+    specCase(CHAIN_CATEGORY_ID, "drivetrain_speed", "11, 012", "整数でない"),
+    // チェーンリング枚数は1〜3の単一整数だけを許可
     specCase(FRONT_DERAILLEUR_CATEGORY_ID, "chainring_count", "4", "1〜3の範囲外"),
     specCase(FRONT_DERAILLEUR_CATEGORY_ID, "chainring_count", "two", "整数でない"),
+    specCase(FRONT_DERAILLEUR_CATEGORY_ID, "chainring_count", "1,2", "整数でない"),
+    specCase(FRONT_DERAILLEUR_CATEGORY_ID, "chainring_count", "+2", "整数でない"),
+    specCase(FRONT_DERAILLEUR_CATEGORY_ID, "chainring_count", "02", "整数でない"),
+    specCase(FRONT_DERAILLEUR_CATEGORY_ID, "chainring_count", "0x2", "整数でない"),
+    specCase(FRONT_DERAILLEUR_CATEGORY_ID, "chainring_count", "1e0", "整数でない"),
     // 語彙の定義済みキーは許可語彙だけを許可
     specCase(SHIFT_BRAKE_LEVER_CATEGORY_ID, "brake_actuation", "cable", "既知の語彙にない"),
     specCase(CASSETTE_CATEGORY_ID, "freehub_body", "shimano", "既知の語彙にない"),
@@ -295,6 +322,32 @@ describe("マスターデータ監査", () => {
         expect(withoutFixtureNotices(result.notices)).toEqual([])
         expect(result.progress.framesWithoutForkSpecs).toEqual([])
         expect(result.progress.framesWithoutWeightScope).toEqual([])
+    })
+
+    // 複数数値が仕様上許される規格（BBシェル幅・対応段数）のカンマ区切り値を通過
+    it("複数数値を持つbb_shell_width_mmとdrivetrain_speedのカンマ区切りを許容", () => {
+        const data = createValidData()
+        data.specifications.push({
+            part_id: 1,
+            spec_key: "bb_shell_width_mm",
+            spec_value: "68,73,86.5",
+        })
+        data.parts.push({
+            id: 2,
+            name: "11/12速チェーン",
+            model_name: "11/12速チェーン",
+            category_id: CHAIN_CATEGORY_ID,
+            brand_id: 1,
+            weight: 250,
+        })
+        data.specifications.push(
+            {part_id: 2, spec_key: "drivetrain_speed", spec_value: "11,12"},
+            {part_id: 2, spec_key: "chain_standard", spec_value: "shimano_hg"},
+        )
+
+        const result = audit(data)
+
+        expect(result.failures).toEqual([])
     })
 
     // 存在しないIDを参照する規格・占有・同梱品は失敗になる
@@ -1092,6 +1145,96 @@ describe("マスターデータ監査", () => {
         expect(withoutFixtureNotices(result.notices)).toEqual([])
         expect(result.progress.framesWithoutForkSpecs).toHaveLength(1)
         expect(result.progress.framesWithoutWeightScope).toHaveLength(1)
+    })
+
+    // 同一プラットフォームで専用占有フレームの付属品有無が不揃いな場合を検出
+    it("同一プラットフォームで専用占有フレームの付属品有無が不揃いなら失敗", () => {
+        const data = createValidData()
+        // 1台目と2台目を同じブランド・同じ先頭2語のプラットフォームへ揃える
+        data.parts[0] = createPart(1, FRAME_CATEGORY_ID, {
+            name: "Cannondale SuperSix EVO Hi-MOD",
+            model_name: "Cannondale SuperSix EVO Hi-MOD",
+        })
+        data.parts.push(createPart(2, FRAME_CATEGORY_ID, {
+            name: "Cannondale SuperSix EVO Carbon",
+            model_name: "Cannondale SuperSix EVO Carbon",
+        }))
+        addFrameSpecs(data, 2)
+        // 両フレームとも専用シートポストを占有し、1台目だけ付属品を登録
+        data.blockedCategories.push(
+            {part_id: 1, category_id: SEATPOST_CATEGORY_ID},
+            {part_id: 2, category_id: SEATPOST_CATEGORY_ID},
+        )
+        data.includedItems.push({
+            part_id: 1,
+            item_name: "専用シートポスト",
+            included_category_id: SEATPOST_CATEGORY_ID,
+            weight: 180,
+        })
+
+        const result = audit(data)
+
+        expect(result.failures).toContain(
+            "[プラットフォーム不揃い] Cannondale SuperSix" +
+                " で付属品がある機種と無い機種が混在: Cannondale SuperSix EVO Carbon(id 2)",
+        )
+    })
+
+    // 付属品が揃う場合や占有無し・別ブランドのフレームはプラットフォーム不揃いにしない
+    it("同一プラットフォームでも付属品が揃うか占有無しか別ブランドなら失敗しない", () => {
+        const data = createValidData()
+        data.brands.push({id: 2, name: "Other Brand"})
+        data.parts[0] = createPart(1, FRAME_CATEGORY_ID, {
+            brand_id: 1,
+            name: "Cannondale SuperSix EVO Hi-MOD",
+            model_name: "Cannondale SuperSix EVO Hi-MOD",
+        })
+        // 2台目は同一プラットフォームで付属品あり
+        data.parts.push(createPart(2, FRAME_CATEGORY_ID, {
+            brand_id: 1,
+            name: "Cannondale SuperSix EVO Carbon",
+            model_name: "Cannondale SuperSix EVO Carbon",
+        }))
+        // 3台目は同一プラットフォームだが専用占有無し(標準規格)のため比較対象外
+        data.parts.push(createPart(3, FRAME_CATEGORY_ID, {
+            brand_id: 1,
+            name: "Cannondale SuperSix Standard",
+            model_name: "Cannondale SuperSix Standard",
+        }))
+        // 4台目は先頭2語が同じでも別ブランドのため別グループ
+        data.parts.push(createPart(4, FRAME_CATEGORY_ID, {
+            brand_id: 2,
+            name: "Cannondale SuperSix Clone",
+            model_name: "Cannondale SuperSix Clone",
+        }))
+        addFrameSpecs(data, 2)
+        addFrameSpecs(data, 3)
+        addFrameSpecs(data, 4)
+        data.blockedCategories.push(
+            {part_id: 1, category_id: SEATPOST_CATEGORY_ID},
+            {part_id: 2, category_id: SEATPOST_CATEGORY_ID},
+            {part_id: 4, category_id: SEATPOST_CATEGORY_ID},
+        )
+        data.includedItems.push(
+            {
+                part_id: 1,
+                item_name: "専用シートポスト",
+                included_category_id: SEATPOST_CATEGORY_ID,
+                weight: 180,
+            },
+            {
+                part_id: 2,
+                item_name: "専用シートポスト",
+                included_category_id: SEATPOST_CATEGORY_ID,
+                weight: 180,
+            },
+        )
+
+        const result = audit(data)
+
+        expect(
+            result.failures.filter((message) => message.includes("[プラットフォーム不揃い]")),
+        ).toEqual([])
     })
 })
 

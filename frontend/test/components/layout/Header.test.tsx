@@ -68,7 +68,7 @@ describe("Header", () => {
             name: "barakann-kun シミュレーターへ戻る",
         })
 
-        expect(within(brandButton).getByText("barakann-kun")).toBeTruthy()
+        within(brandButton).getByText("barakann-kun")
     })
 
     // 未ログインでも、三本線メニューからサイト内ページを開ける
@@ -79,11 +79,9 @@ describe("Header", () => {
             screen.getByRole("button", {name: "サイト内メニューを開く"}),
         )
 
-        expect(await screen.findByRole("menuitem", {name: "使い方"}))
-            .toBeTruthy()
-        expect(screen.getByRole("menuitem", {name: "利用規約"})).toBeTruthy()
-        expect(screen.getByRole("menuitem", {name: "プライバシーポリシー"}))
-            .toBeTruthy()
+        await screen.findByRole("menuitem", {name: "使い方"})
+        screen.getByRole("menuitem", {name: "利用規約"})
+        screen.getByRole("menuitem", {name: "プライバシーポリシー"})
     })
 
     // ログイン中も、三本線メニューからサイト内ページを開ける
@@ -97,18 +95,16 @@ describe("Header", () => {
             screen.getByRole("button", {name: "サイト内メニューを開く"}),
         )
 
-        expect(await screen.findByRole("menuitem", {name: "使い方"}))
-            .toBeTruthy()
-        expect(screen.getByRole("menuitem", {name: "利用規約"})).toBeTruthy()
-        expect(screen.getByRole("menuitem", {name: "プライバシーポリシー"}))
-            .toBeTruthy()
+        await screen.findByRole("menuitem", {name: "使い方"})
+        screen.getByRole("menuitem", {name: "利用規約"})
+        screen.getByRole("menuitem", {name: "プライバシーポリシー"})
     })
 
     // 認証確認が終わるまでは、ログインボタンを一瞬出さない
     it("認証状態の確認中は待機表示だけを出す", () => {
         renderHeader(createAuthValue({status: "loading"}))
 
-        expect(screen.getByText("認証状態を確認中…")).toBeTruthy()
+        screen.getByText("認証状態を確認中…")
         expect(screen.queryByText("Googleでログイン")).toBeNull()
     })
 
@@ -116,7 +112,7 @@ describe("Header", () => {
     it("未ログインのときはログインボタンを表示する", () => {
         renderHeader()
 
-        expect(screen.getByText("Googleでログイン")).toBeTruthy()
+        screen.getByText("Googleでログイン")
         // 待機表示とは排他にする
         expect(screen.queryByText("認証状態を確認中…")).toBeNull()
     })
@@ -145,7 +141,7 @@ describe("Header", () => {
         expect(screen.getByRole("alert").textContent).toContain(
             "セッションの取得に失敗しました",
         )
-        expect(screen.getByText("Googleでログイン")).toBeTruthy()
+        screen.getByText("Googleでログイン")
         // 待機表示は出さない
         expect(screen.queryByText("認証状態を確認中…")).toBeNull()
     })
@@ -163,8 +159,8 @@ describe("Header", () => {
         })
 
         // 表示名と、表示名の頭文字（アバターのフォールバック）を出す
-        expect(within(menuButton).getByText("テ太")).toBeTruthy()
-        expect(screen.getByText("テスト 太郎")).toBeTruthy()
+        within(menuButton).getByText("テ太")
+        screen.getByText("テスト 太郎")
         // ログイン導線とは排他にする
         expect(screen.queryByText("Googleでログイン")).toBeNull()
         expect(screen.queryByText("認証状態を確認中…")).toBeNull()
@@ -177,11 +173,9 @@ describe("Header", () => {
             user: {id: "user-2", displayName: "taro yamada"},
         }))
 
-        expect(
-            within(screen.getByRole("button", {
-                name: "アカウントメニューを開く",
-            })).getByText("TY"),
-        ).toBeTruthy()
+        within(screen.getByRole("button", {
+            name: "アカウントメニューを開く",
+        })).getByText("TY")
     })
 
     // 頭文字は2文字までにそろえる（3語名でも増やさない）
@@ -191,11 +185,9 @@ describe("Header", () => {
             user: {id: "user-4", displayName: "John Ronald Reuel"},
         }))
 
-        expect(
-            within(screen.getByRole("button", {
-                name: "アカウントメニューを開く",
-            })).getByText("JR"),
-        ).toBeTruthy()
+        within(screen.getByRole("button", {
+            name: "アカウントメニューを開く",
+        })).getByText("JR")
     })
 
     // 表示名が空でも、アバターのフォールバックを出す
@@ -205,11 +197,9 @@ describe("Header", () => {
             user: {id: "user-3", displayName: ""},
         }))
 
-        expect(
-            within(screen.getByRole("button", {
-                name: "アカウントメニューを開く",
-            })).getByText("U"),
-        ).toBeTruthy()
+        within(screen.getByRole("button", {
+            name: "アカウントメニューを開く",
+        })).getByText("U")
     })
 
     // 処理中はメニューの操作を止め、二重送信を防ぐ
@@ -307,9 +297,7 @@ describe("Header", () => {
         expect(screen.getByRole("alert").textContent).toContain(
             "ログアウトに失敗しました",
         )
-        expect(
-            screen.getByRole("button", {name: "アカウントメニューを開く"}),
-        ).toBeTruthy()
+        screen.getByRole("button", {name: "アカウントメニューを開く"})
     })
 
     // エラーが無いときは、警告の領域全体を出さない

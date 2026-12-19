@@ -3,7 +3,13 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
 
 import type {SavedBuild} from "@/api/savedBuilds"
-import type {StoredConfig} from "@/features/saved-builds/configRules"
+import {
+    MAX_CONFIGS,
+    normalizeBuildParts,
+    normalizeConfigOrder,
+    normalizeConfigs,
+    type StoredConfig,
+} from "@/features/saved-builds/configRules"
 import {
     buildMigrationPlan,
     canMigrateForAccount,
@@ -167,6 +173,58 @@ describe("ローカル構成の移行と保存", () => {
         expect(plan.remainingSlots).toBe(20)
         expect(plan.candidates.map((candidate) => candidate.status))
             .toEqual(["new", "new"])
+    })
+
+    // パーツが入った構成1は初期構成とみなさず置き換え対象にしない
+    it("パーツが入った構成1は置き換え対象にしない", () => {
+        // 構成1と同名だが別パーツを持つローカル構成
+        const local = [
+            createLocalConfig("local-1", "構成1", [
+                {slotKey: "frame", partId: 1, price: 1, weight: 1},
+            ]),
+            createLocalConfig("local-2", "構成2", [
+                {slotKey: "frame", partId: 2, price: 1, weight: 1},
+            ]),
+        ]
+        // すでにパーツが選択されているサーバーの構成1
+        const server = [
+            createServerConfig("server-1", "構成1", [
+                {slotKey: "frame", partId: 10, price: 100, weight: 1000},
+            ]),
+        ]
+
+        // 置き換え対象を含まない移行計画
+        const plan = buildMigrationPlan(local, server, 20)
+
+        expect(plan.replaceInitialConfig).toBeNull()
+        expect(plan.remainingSlots).toBe(19)
+        expect(plan.candidates.map((candidate) => candidate.status))
+            .toEqual(["new", "new"])
+    })
+
+    // サーバーの構成1にパーツが入っておりローカル構成と一致する場合は重複扱い
+    it("パーツが入った構成1と一致するローカル構成は置き換えず重複にする", () => {
+        // サーバーの構成1と同じパーツを持つローカル構成
+        const local = [
+            createLocalConfig("local-1", "構成1", [
+                {slotKey: "frame", partId: 10, price: 100, weight: 1000},
+            ]),
+        ]
+        // パーツ入りのサーバー構成1
+        const server = [
+            createServerConfig("server-1", "構成1", [
+                {slotKey: "frame", partId: 10, price: 100, weight: 1000},
+            ]),
+        ]
+
+        // 移行計画
+        const plan = buildMigrationPlan(local, server, 20)
+
+        expect(plan.replaceInitialConfig).toBeNull()
+        expect(plan.remainingSlots).toBe(19)
+        expect(plan.candidates.map((candidate) => candidate.status))
+            .toEqual(["duplicate"])
+        expect(plan.defaultSelectedIds).toEqual([])
     })
 
     // ローカル同士で同じ構成が2件あるときは、2件目を重複にする
@@ -446,4 +504,168 @@ describe("ローカル構成の移行と保存", () => {
         expect(hasIncompleteLocalMigration("user-2")).toBe(true)
     })
 
+    // 固定シードの疑似乱数で正規化の冪等性と移行計画の非重複・上限不変条件を検証
+    it("ランダム入力で正規化の冪等性と移行計画の非重複・上限不変条件を満たす", () => {
+        // 決定的な疑似乱数生成器（固定シードの線形合同法）
+        function createRng(seed: number) {
+            // 現在の乱数内部状態
+            let state = seed >>> 0
+
+            // 0以上1未満の疑似乱数を返す
+            return () => {
+                state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+                return state / 0x100000000
+            }
+        }
+
+        // 0以上max未満の整数乱数を生成
+        function nextInt(rng: () => number, max: number): number {
+            return Math.floor(rng() * max)
+        }
+
+        const rng = createRng(20261218) // 再現可能な固定シード乱数
+        const slotPool = ["frame", "fork", "tire:front", "tire:rear", "chain", "INVALID"] // 候補スロット群
+        const namePool = ["構成A", "構成B", "  構成C  ", "   ", "🚲".repeat(50), "🚲".repeat(51)] // 候補名群
+
+        // 30試行で正規化の冪等性を検証
+        for (let trial = 0; trial < 30; trial++) {
+            // 不正値・重複を含むランダムなパーツ配列
+            const rawParts: unknown[] = Array.from({length: nextInt(rng, 25)}, () => ({
+                slotKey: slotPool[nextInt(rng, slotPool.length)],
+                partId: nextInt(rng, 5) - 1,
+                price: nextInt(rng, 4) - 1,
+                weight: nextInt(rng, 4) - 1,
+            }))
+            const onceParts = normalizeBuildParts(rawParts)
+            expect(normalizeBuildParts(onceParts)).toEqual(onceParts)
+
+            // 不正値・重複を含むランダムな構成配列
+            const rawConfigs: unknown[] = Array.from({length: nextInt(rng, 28)}, () => ({
+                id: `cfg-${nextInt(rng, 10)}`,
+                name: namePool[nextInt(rng, namePool.length)],
+                parts: onceParts,
+            }))
+            const onceConfigs = normalizeConfigs(rawConfigs)
+            expect(normalizeConfigs(onceConfigs)).toEqual(onceConfigs)
+            expect(onceConfigs.length).toBeLessThanOrEqual(MAX_CONFIGS)
+
+            // 不正値・重複を含むランダムな表示順配列
+            const rawOrder: unknown[] = Array.from({length: nextInt(rng, 28)}, () => {
+                // 乱数インデックスで不正要素またはキー文字列を選択
+                const kind = nextInt(rng, 4)
+
+                // kindが0なら数値の不正要素を混ぜる
+                if (kind === 0) {
+                    return 42
+                }
+
+                // kindが1なら空白のみを混ぜる
+                if (kind === 1) {
+                    return "   "
+                }
+
+                return `config:cfg-${nextInt(rng, 10)}`
+            })
+            const onceOrder = normalizeConfigOrder(rawOrder)
+            expect(normalizeConfigOrder(onceOrder)).toEqual(onceOrder)
+            expect(onceOrder.length).toBeLessThanOrEqual(MAX_CONFIGS)
+        }
+
+        // 30試行で移行計画の非重複・上限・空構成除外の不変条件を検証
+        for (let trial = 0; trial < 30; trial++) {
+            // ランダムなサーバー構成数（0〜20件）
+            const serverCount = nextInt(rng, MAX_CONFIGS + 1)
+            const serverConfigs: SavedBuild[] = Array.from(
+                {length: serverCount},
+                (_, index) => {
+                    // 先頭は確率で空の既定構成にする
+                    const isEmptyDefault = index === 0 && rng() < 0.4
+                    const parts = isEmptyDefault
+                        ? []
+                        : [{
+                            slotKey: "frame",
+                            partId: nextInt(rng, 4) + 1,
+                            price: 100000,
+                            weight: 900,
+                        }]
+
+                    return createServerConfig(
+                        `server-${index}`,
+                        isEmptyDefault ? "構成1" : `名前${nextInt(rng, 4)}`,
+                        parts,
+                    )
+                },
+            )
+
+            // ランダムなローカル構成数（0〜12件）
+            const localCount = nextInt(rng, 13)
+            const localConfigs: StoredConfig[] = Array.from(
+                {length: localCount},
+                (_, index) => {
+                    // 確率で空構成・1パーツ構成・2パーツ構成を生成
+                    const partKind = nextInt(rng, 3)
+                    const parts = partKind === 0
+                        ? []
+                        : partKind === 1
+                            ? [{
+                                slotKey: "frame",
+                                partId: nextInt(rng, 4) + 1,
+                                price: 100000,
+                                weight: 900,
+                            }]
+                            : [
+                                {
+                                    slotKey: "frame",
+                                    partId: nextInt(rng, 4) + 1,
+                                    price: 100000,
+                                    weight: 900,
+                                },
+                                {
+                                    slotKey: "wheel",
+                                    partId: nextInt(rng, 4) + 10,
+                                    price: 80000,
+                                    weight: 1400,
+                                },
+                            ]
+
+                    return createLocalConfig(
+                        `local-${index}`,
+                        `名前${nextInt(rng, 4)}`,
+                        parts,
+                    )
+                },
+            )
+
+            const plan = buildMigrationPlan(localConfigs, serverConfigs, MAX_CONFIGS)
+            const targets = selectMigrationTargets(plan, plan.defaultSelectedIds)
+
+            // 空のローカル構成は候補に含まれない
+            expect(plan.candidates.every((candidate) =>
+                candidate.config.parts.length > 0)).toBe(true)
+
+            // 既定選択数は残り枠以内で重複IDを持たない
+            expect(plan.defaultSelectedIds.length).toBeLessThanOrEqual(plan.remainingSlots)
+            expect(new Set(plan.defaultSelectedIds).size).toBe(
+                plan.defaultSelectedIds.length,
+            )
+
+            // 置き換え後の合計構成数は上限20件を超えない
+            const replacedCount = plan.replaceInitialConfig ? 1 : 0
+            expect(serverConfigs.length - replacedCount + targets.length)
+                .toBeLessThanOrEqual(MAX_CONFIGS)
+
+            // サーバーの非空構成と移行対象を合わせても一致キーが重複しない
+            const serverNonEmptyKeys = serverConfigs
+                .filter((config) => config.parts.length > 0)
+                .map((config) => createConfigMatchKey(config))
+            const targetKeys = targets.map((config) =>
+                createConfigMatchKey(config),
+            )
+            const serverKeySet = new Set(serverNonEmptyKeys)
+            expect(new Set(targetKeys).size).toBe(targetKeys.length)
+            for (const key of targetKeys) {
+                expect(serverKeySet.has(key)).toBe(false)
+            }
+        }
+    })
 })

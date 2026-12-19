@@ -211,7 +211,7 @@ test.describe("サーバー保存の構成管理", () => {
         await closeConfigSidebar(configList)
         // 古い版のまま2件目のフレームを選び、自動保存の409を確認
         const conflictResponse = waitForBuildUpdateResponse(page)
-        await selectFrameCandidate(page, simulatorPage, 1)
+        await selectFrameCandidate(simulatorPage, 1)
         expect((await conflictResponse).status()).toBe(409)
 
         // スマホ幅でも通知を確認できるよう構成一覧を開く

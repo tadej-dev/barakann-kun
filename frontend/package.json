@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "e2e": "playwright test",
+    "e2e:prod": "npm run build && playwright test --config playwright.prod.config.ts",
     "e2e:install": "playwright install chromium",
     "e2e:typecheck": "tsc -p test/e2e/tsconfig.json",
     "e2e:ui": "playwright test --ui",

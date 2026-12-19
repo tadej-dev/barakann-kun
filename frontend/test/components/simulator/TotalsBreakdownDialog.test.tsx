@@ -84,22 +84,20 @@ describe("TotalsBreakdownDialog", () => {
             />,
         )
 
-        expect(screen.getByText("完成重量の内訳")).toBeTruthy()
-        expect(screen.getByText("パーツ本体")).toBeTruthy()
-        expect(screen.getByText("合計に加算される付属品")).toBeTruthy()
-        expect(screen.getByText("セット構成品（セット重量に含む）"))
-            .toBeTruthy()
-        expect(screen.getByText("カテゴリーなし付属品（合計対象外）"))
-            .toBeTruthy()
+        screen.getByText("完成重量の内訳")
+        screen.getByText("パーツ本体")
+        screen.getByText("合計に加算される付属品")
+        screen.getByText("セット構成品（セット重量に含む）")
+        screen.getByText("カテゴリーなし付属品（合計対象外）")
         expect(screen.getAllByText("ハンドル").length).toBeGreaterThan(0)
         // 完成重量とパーツ本体の値を表示
-        expect(screen.getByText("1,200 g")).toBeTruthy()
-        expect(screen.getByText("重量 1,000 g")).toBeTruthy()
+        screen.getByText("1,200 g")
+        screen.getByText("重量 1,000 g")
         // 重量の内訳に金額は表示しない
         expect(screen.queryByText(/￥/)).toBeNull()
         // 付属品の内訳（提供元・数量・重量）
-        expect(screen.getByText(/フレーム・2個/)).toBeTruthy()
-        expect(screen.getByText("200 g")).toBeTruthy()
+        screen.getByText(/フレーム・2個/)
+        screen.getByText("200 g")
     })
 
     // 金額の内訳では重量のセクションを表示しない
@@ -113,16 +111,16 @@ describe("TotalsBreakdownDialog", () => {
             />,
         )
 
-        expect(screen.getByText("合計金額の内訳")).toBeTruthy()
-        expect(screen.getByText("￥12,000")).toBeTruthy()
-        expect(screen.getByText("金額 ￥12,000")).toBeTruthy()
+        screen.getByText("合計金額の内訳")
+        screen.getByText("￥12,000")
+        screen.getByText("金額 ￥12,000")
         // 金額の内訳に重量は表示しない
         expect(screen.queryByText(/1,000 g/)).toBeNull()
         // 参考価格は合計と混同しない値で表示
-        expect(screen.getByText(/700/)).toBeTruthy()
+        screen.getByText(/700/)
         expect(screen.queryByText("合計に加算される付属品")).toBeNull()
         expect(screen.queryByText("セット構成品（セット重量に含む）")).toBeNull()
-        expect(screen.getByText("参考価格（合計に加算しない）")).toBeTruthy()
+        screen.getByText("参考価格（合計に加算しない）")
     })
 
     // 内訳が空のセクションは表示しない

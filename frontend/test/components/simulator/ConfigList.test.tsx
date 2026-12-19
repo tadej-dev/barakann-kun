@@ -24,7 +24,7 @@ if (!window.matchMedia) {
     })) as unknown as typeof window.matchMedia
 }
 
-// 構成1件分のデータ。既定の構成は削除できない
+// 構成1件分のデータ（既定の構成を含め削除できる）
 function createConfig(id: string, name: string): SavedBuild {
     return {
         id,
@@ -120,8 +120,8 @@ describe("ConfigList（未ログイン時）", () => {
             ],
         })
 
-        expect(screen.getByText("構成1")).toBeTruthy()
-        expect(screen.getByText("通勤用")).toBeTruthy()
+        screen.getByText("構成1")
+        screen.getByText("通勤用")
         expect(screen.getByLabelText("構成数").textContent).toBe("2 / 20")
         expect(screen.getAllByRole("button", {name: /を並び替え$/}))
             .toHaveLength(2)
@@ -159,9 +159,7 @@ describe("ConfigList（未ログイン時）", () => {
                 .hasAttribute("aria-current"),
         ).toBe(false)
         // 並べ替えハンドルはliとは別のボタンとして残す
-        expect(
-            within(firstItem).getByRole("button", {name: "構成1を並び替え"}),
-        ).toBeTruthy()
+        within(firstItem).getByRole("button", {name: "構成1を並び替え"})
     })
 
     // 追加は押せて、一括削除は対象を選ぶまで押せない
@@ -177,33 +175,17 @@ describe("ConfigList（未ログイン時）", () => {
         ).toBe(true)
     })
 
-    // 構成が1件でも削除できる（すべて削除すると「構成1」が作り直される）
-    it("構成が1件でも削除を出す", async () => {
+    // 構成が1件だけのときでも操作メニューに名前変更・クリア・削除を表示
+    it("構成が1件でも操作メニューに名前変更・クリア・削除を出す", async () => {
         renderConfigList()
 
         fireEvent.click(
             screen.getAllByRole("button", {name: "構成1の操作メニュー"})[0],
         )
 
-        expect(await screen.findByText("名前変更")).toBeTruthy()
-        expect(screen.getByText("クリア")).toBeTruthy()
-        expect(screen.getByText("削除")).toBeTruthy()
-    })
-
-    // 構成が2件以上あるときは削除メニューを出す
-    it("構成が2件以上あるときは削除を出す", async () => {
-        renderConfigList({
-            configs: [
-                createConfig("config-1", "構成1"),
-                createConfig("config-2", "通勤用"),
-            ],
-        })
-
-        fireEvent.click(
-            screen.getAllByRole("button", {name: "通勤用の操作メニュー"})[0],
-        )
-
-        expect(await screen.findByText("削除")).toBeTruthy()
+        await screen.findByText("名前変更")
+        screen.getByText("クリア")
+        screen.getByText("削除")
     })
 
     // カードの選択で、選んだ構成の読み込みを親へ依頼
@@ -277,6 +259,6 @@ describe("ConfigList（未ログイン時）", () => {
         )
         fireEvent.click(await screen.findByText("名前変更"))
 
-        expect(await screen.findByText("構成の名前を変更")).toBeTruthy()
+        await screen.findByText("構成の名前を変更")
     })
 })

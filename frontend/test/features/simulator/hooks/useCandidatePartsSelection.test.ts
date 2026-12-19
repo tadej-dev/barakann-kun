@@ -186,4 +186,166 @@ describe("useCandidatePartsSelection", () => {
         })
         expect(onSelect).toHaveBeenCalledWith(tire, ["tire:front", "tire:rear"])
     })
+
+    // 適合判定が未確認(unknown)のパーツは理由付きの確認待ちになり、確定で選択されることを検証
+    it("規格未確認パーツの選択は理由付きで確認待ちになり確定でonSelectを呼ぶ", () => {
+        const onSelect = vi.fn() // パーツ選択コールバック
+        const frame = createPart({
+            id: 40,
+            categoryKey: "frame",
+            name: "規格未登録フレーム",
+            specifications: {},
+        }) // コックピット規格が未登録のフレーム
+        const handlebar = createPart({
+            id: 41,
+            categoryKey: "handlebar",
+            name: "規格未登録ハンドル",
+            specifications: {},
+        }) // コックピット規格が未登録のハンドル
+        const handlebarSlot: PartSlot = {
+            key: "handlebar",
+            categoryKey: "handlebar",
+            position: "single",
+        } // ハンドルの選択スロット
+        const {result} = renderHook(() =>
+            useCandidatePartsSelection(handlebarSlot, {frame}, onSelect),
+        )
+
+        act(() => {
+            result.current.requestSelection(handlebar)
+        })
+
+        expect(onSelect).not.toHaveBeenCalled()
+        expect(result.current.pendingSelection).not.toBeNull()
+        expect(result.current.pendingSelection?.removeSlotKeys).toEqual([])
+        expect(result.current.pendingSelection?.removedPartNames).toEqual([])
+        expect(result.current.pendingSelection?.unknownReasons.length).toBeGreaterThan(0)
+
+        act(() => {
+            result.current.confirmPendingSelection()
+        })
+
+        expect(onSelect).toHaveBeenCalledWith(handlebar, ["handlebar"], [])
+        expect(result.current.pendingSelection).toBeNull()
+    })
+
+    // 前後ペア販売品は通常選択でも両スロットを対象にし既存選択があれば置換確認へ移す
+    it("前後ペア販売品は両スロットを対象にし既存パーツがある場合は確認待ちにする", () => {
+        const onSelect = vi.fn() // パーツ選択コールバック
+        const tireSlot: PartSlot = {
+            key: "tire:front",
+            categoryKey: "tire",
+            position: "front",
+        } // 前輪タイヤスロット
+        const pairTire = createPart({
+            id: 50,
+            categoryKey: "tire",
+            name: "前後ペアタイヤ",
+            specifications: {package_unit: "pair"},
+        }) // 前後ペア販売のタイヤ
+
+        // 既存選択が無い場合は確認なしで両スロットへ即時反映
+        const {result: emptyResult} = renderHook(() =>
+            useCandidatePartsSelection(tireSlot, {}, onSelect),
+        )
+        act(() => {
+            emptyResult.current.requestSelection(pairTire)
+        })
+        expect(onSelect).toHaveBeenCalledWith(pairTire, ["tire:front", "tire:rear"])
+
+        // 後輪に別タイヤがある場合は両スロット対象かつ後輪解除の確認待ちになる
+        const existingRearTire = createPart({
+            id: 51,
+            categoryKey: "tire",
+            name: "既存リアタイヤ",
+        })
+        const onSelectWithExisting = vi.fn()
+        const {result: conflictResult} = renderHook(() =>
+            useCandidatePartsSelection(
+                tireSlot,
+                {"tire:rear": existingRearTire},
+                onSelectWithExisting,
+            ),
+        )
+        act(() => {
+            conflictResult.current.requestSelection(pairTire)
+        })
+        expect(onSelectWithExisting).not.toHaveBeenCalled()
+        expect(conflictResult.current.pendingSelection?.slotKeys).toEqual([
+            "tire:front",
+            "tire:rear",
+        ])
+        expect(conflictResult.current.pendingSelection?.removeSlotKeys).toEqual([
+            "tire:rear",
+        ])
+        expect(conflictResult.current.pendingSelection?.removedPartNames).toEqual([
+            "既存リアタイヤ",
+        ])
+    })
+
+    // 前後位置が合わない専用品は選択を遮断し確認待ちにもしないことを検証
+    it("前後位置不一致の専用品は選択をブロックして確認待ちにもしない", () => {
+        const onSelect = vi.fn() // パーツ選択コールバック
+        const frontTireSlot: PartSlot = {
+            key: "tire:front",
+            categoryKey: "tire",
+            position: "front",
+        } // 前輪スロット
+        const rearOnlyTire = createPart({
+            id: 60,
+            categoryKey: "tire",
+            name: "後輪専用タイヤ",
+            specifications: {allowed_position: "rear"},
+        }) // 後輪専用タイヤ
+
+        const {result} = renderHook(() =>
+            useCandidatePartsSelection(frontTireSlot, {}, onSelect),
+        )
+
+        act(() => {
+            result.current.requestSelection(rearOnlyTire)
+        })
+
+        expect(onSelect).not.toHaveBeenCalled()
+        expect(result.current.pendingSelection).toBeNull()
+    })
+
+    // 解除パーツの表示名が0件のときは汎用メッセージで自動解除通知を出すことを検証
+    it("フレーム置換で解除パーツ名が0件のときは汎用メッセージで通知する", () => {
+        const onSelect = vi.fn() // パーツ選択コールバック
+        const unnamedBb = createPart({
+            id: 70,
+            categoryKey: "bottom_bracket",
+            name: "",
+            brandName: "",
+            specifications: {bb_standard: "bb86"},
+        }) // 表示名が空になるボトムブラケット
+        const bsaFrame = createPart({
+            id: 71,
+            categoryKey: "frame",
+            specifications: {bb_standard: "bsa"},
+        }) // BSA規格のフレーム
+        const frameSlot: PartSlot = {
+            key: "frame",
+            categoryKey: "frame",
+            position: "single",
+        } // フレームスロット
+
+        const {result} = renderHook(() =>
+            useCandidatePartsSelection(
+                frameSlot,
+                {bottom_bracket: unnamedBb},
+                onSelect,
+            ),
+        )
+
+        act(() => {
+            result.current.requestSelection(bsaFrame)
+        })
+
+        expect(onSelect).toHaveBeenCalledWith(bsaFrame, ["frame"], ["bottom_bracket"])
+        expect(result.current.replacementNotice).toBe(
+            "規格が合わないパーツを解除しました",
+        )
+    })
 })

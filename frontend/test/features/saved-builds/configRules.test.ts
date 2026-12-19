@@ -1,10 +1,6 @@
 import {describe, expect, it} from "vitest"
 
 import {
-    MAX_BUILD_NAME_LENGTH,
-    MAX_CONFIGS,
-    MAX_ORDER_ITEMS,
-    MAX_ORDER_KEY_LENGTH,
     configItemKey,
     normalizeBuildName,
     normalizeBuildParts,
@@ -23,10 +19,12 @@ describe("configRules", () => {
     it("normalizeBuildNameが空白除去と1〜50文字境界を判定", () => {
         expect(normalizeBuildName("  ヒルクライム用  ")).toBe("ヒルクライム用")
         expect(normalizeBuildName("   ")).toBeNull()
-        expect(normalizeBuildName("あ".repeat(MAX_BUILD_NAME_LENGTH))).toBe(
-            "あ".repeat(MAX_BUILD_NAME_LENGTH),
-        )
-        expect(normalizeBuildName("あ".repeat(MAX_BUILD_NAME_LENGTH + 1))).toBeNull()
+        // API仕様(1〜50文字)の境界値を明示リテラルで固定
+        expect(normalizeBuildName("あ".repeat(50))).toBe("あ".repeat(50))
+        expect(normalizeBuildName("あ".repeat(51))).toBeNull()
+        // サロゲートペアもサーバーと同じコードポイント単位で50/51文字を判定
+        expect(normalizeBuildName(`  ${"🚲".repeat(50)}  `)).toBe("🚲".repeat(50))
+        expect(normalizeBuildName("🚲".repeat(51))).toBeNull()
     })
 
     // パーツ一覧の非配列・不正要素・重複スロット・100件上限を検証
@@ -69,33 +67,37 @@ describe("configRules", () => {
             {id: validId, name: "構成A", parts: []},
         ])
 
-        const manyConfigs = Array.from({length: MAX_CONFIGS + 5}, (_, index) => ({
+        // API仕様(最大20件)の境界値を明示リテラルで固定
+        const manyConfigs = Array.from({length: 21}, (_, index) => ({
             id: `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`,
             name: `構成${index}`,
             parts: [],
         }))
-        expect(normalizeConfigs(manyConfigs)).toHaveLength(MAX_CONFIGS)
+        expect(normalizeConfigs(manyConfigs)).toHaveLength(20)
     })
 
     // 表示順の非配列・空白・重複・文字数上限・件数上限を検証
     it("normalizeConfigOrderが不正キーと重複を除外し上限で打ち切る", () => {
         expect(normalizeConfigOrder(123)).toEqual([])
 
+        // API仕様(キー長最大200文字・件数最大20件)の境界値を明示リテラルで固定
+        const maxLengthKey = "a".repeat(200)
         const result = normalizeConfigOrder([
             " config:1 ",
             "config:1",
             "",
             "   ",
-            "a".repeat(MAX_ORDER_KEY_LENGTH + 1),
+            maxLengthKey,
+            "a".repeat(201),
             42,
             "config:2",
         ])
-        expect(result).toEqual(["config:1", "config:2"])
+        expect(result).toEqual(["config:1", maxLengthKey, "config:2"])
 
         const manyKeys = Array.from(
-            {length: MAX_ORDER_ITEMS + 3},
+            {length: 21},
             (_, index) => `config:${index}`,
         )
-        expect(normalizeConfigOrder(manyKeys)).toHaveLength(MAX_ORDER_ITEMS)
+        expect(normalizeConfigOrder(manyKeys)).toHaveLength(20)
     })
 })

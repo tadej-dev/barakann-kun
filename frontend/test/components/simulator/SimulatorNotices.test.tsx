@@ -18,8 +18,8 @@ describe("SimulatorNotices", () => {
             />,
         )
 
-        expect(screen.getByText(/復元に失敗しました/)).toBeTruthy()
-        expect(screen.getByText(/ページを再読み込みしてください/)).toBeTruthy()
+        screen.getByText(/復元に失敗しました/)
+        screen.getByText(/ページを再読み込みしてください/)
     })
 
     // 非互換の警告は保持した構成の確認を促し、再読み込みを案内しない
@@ -31,7 +31,7 @@ describe("SimulatorNotices", () => {
             />,
         )
 
-        expect(screen.getByText(/比較画面で確認してください/)).toBeTruthy()
+        screen.getByText(/比較画面で確認してください/)
         expect(screen.queryByText(/ページを再読み込みしてください/)).toBeNull()
     })
 

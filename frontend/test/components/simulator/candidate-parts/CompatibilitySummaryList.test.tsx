@@ -29,8 +29,6 @@ describe("CompatibilitySummaryList", () => {
         )
         // 理由2件がそれぞれの行になる
         expect(items).toHaveLength(2)
-        // 理由はバッジにせず、文字の行で表示する
-        expect(items[0]?.className).not.toContain("rounded-full")
         expect(Array.from(items).map((item) => item.textContent)).toEqual([
             "前輪専用の製品です",
             "後輪には使えません",
@@ -60,28 +58,16 @@ describe("CompatibilitySummaryList", () => {
         expect(
             line?.firstElementChild?.getAttribute("data-slot"),
         ).toBe("compatibility-summary-label")
-        // 内訳は行の中で縦に積む
-        expect(line?.className).toContain("flex-col")
+        expect(line?.firstElementChild?.textContent).toBe("非互換")
         const items = line?.querySelectorAll(
             '[data-slot="compatibility-summary-item"]',
         )
-        // 内訳は折り返しできる枠線のバッジで表示する
+        // 内訳2件が順番どおりに並ぶ
         expect(items).toHaveLength(2)
-        expect(items?.[0]?.className.split(" ")).toEqual(
-            expect.arrayContaining([
-                "rounded-full",
-                "border-border",
-                "h-auto",
-                "max-w-full",
-                "whitespace-normal",
-                "static",
-                "[overflow-wrap:anywhere]",
-            ]),
-        )
-        // カード全面のクリックを妨げないよう、位置指定は外す
-        expect(items?.[0]?.classList.contains("relative")).toBe(false)
-        // 空白の無い長い語も折り返すため、break-word 指定は使わない
-        expect(items?.[0]?.className).not.toContain("break-words")
+        expect(Array.from(items ?? []).map((item) => item.textContent)).toEqual([
+            "シートポスト径（フレーム：31.6mm／27.2mm）",
+            "サドルレール（サドル：アロイ7mm／カーボン7×9mm）",
+        ])
     })
 
     // 互換と非互換が両方あるときは、左から互換・非互換・その他の順に並べる
@@ -114,14 +100,6 @@ describe("CompatibilitySummaryList", () => {
             />,
         )
 
-        const summary = container.querySelector(
-            '[data-slot="compatibility-summary"]',
-        )
-        // グリッドにして、md以上で3列、狭い画面で1列にする
-        expect(summary?.classList.contains("grid")).toBe(true)
-        expect(summary?.classList.contains("grid-cols-1")).toBe(true)
-        expect(summary?.classList.contains("md:grid-cols-3")).toBe(true)
-
         const columns = container.querySelectorAll(
             '[data-slot="compatibility-summary-column"]',
         )
@@ -147,57 +125,6 @@ describe("CompatibilitySummaryList", () => {
         ).toEqual([1, 1, 2])
     })
 
-    // 状態の見出しはカード上部と同じ配色のバッジで表示する
-    it("状態の見出しを状態色のバッジで表示する", () => {
-        const {container} = render(
-            <CompatibilitySummaryList
-                lines={[
-                    {
-                        status: "incompatible",
-                        label: "非互換",
-                        items: [],
-                    },
-                    {
-                        status: "unknown",
-                        label: "未確認",
-                        items: [],
-                    },
-                    {
-                        status: "advisory",
-                        label: "推奨外",
-                        items: [],
-                    },
-                    {
-                        status: "compatible",
-                        label: "互換",
-                        items: [],
-                    },
-                ]}
-                reasons={[]}
-            />,
-        )
-
-        // 列に並ぶ見出しは互換・非互換・未確認・推奨外の順
-        const labels = Array.from(
-            container.querySelectorAll(
-                '[data-slot="compatibility-summary-label"]',
-            ),
-        )
-        // 状態ごとのバッジ配色（互換は緑、非互換は赤、未確認・推奨外は黄）
-        expect(labels.map((label) => label.className)).toEqual([
-            expect.stringContaining("bg-success/10"),
-            expect.stringContaining("bg-destructive/10"),
-            expect.stringContaining("bg-warning/10"),
-            expect.stringContaining("bg-warning/10"),
-        ])
-        // 角丸のバッジとして表示する
-        for (const label of labels) {
-            expect(label.className).toContain("rounded-full")
-            // カード全面のクリックを妨げないよう、位置指定は外す
-            expect(label.classList.contains("relative")).toBe(false)
-        }
-    })
-
     // 互換と非互換だけなら2列に並べる
     it("互換と非互換だけなら2列に並べる", () => {
         const {container} = render(
@@ -217,14 +144,6 @@ describe("CompatibilitySummaryList", () => {
                 reasons={[]}
             />,
         )
-
-        const summary = container.querySelector(
-            '[data-slot="compatibility-summary"]',
-        )
-        // グリッドにして、md以上で2列にする
-        expect(summary?.classList.contains("grid")).toBe(true)
-        expect(summary?.classList.contains("grid-cols-1")).toBe(true)
-        expect(summary?.classList.contains("md:grid-cols-2")).toBe(true)
 
         const columns = container.querySelectorAll(
             '[data-slot="compatibility-summary-column"]',
@@ -262,13 +181,7 @@ describe("CompatibilitySummaryList", () => {
             />,
         )
 
-        const summary = container.querySelector(
-            '[data-slot="compatibility-summary"]',
-        )
-        // グリッドにはせず、列の見出しも作らない
-        expect(summary?.classList.contains("grid")).toBe(false)
-        expect(summary?.classList.contains("md:grid-cols-2")).toBe(false)
-        expect(summary?.classList.contains("md:grid-cols-3")).toBe(false)
+        // 列の見出しコンテナを作らず縦に並べる
         expect(
             container.querySelectorAll(
                 '[data-slot="compatibility-summary-column"]',

@@ -59,7 +59,7 @@ describe("ConfigListDialogs", () => {
             />,
         )
 
-        expect(screen.getByText("構成を追加")).toBeTruthy()
+        screen.getByText("構成を追加")
         const input = screen.getByRole("textbox")
         fireEvent.change(input, {target: {value: "通勤用"}})
         expect(changeDialogName).toHaveBeenCalledWith("通勤用")
@@ -120,5 +120,79 @@ describe("ConfigListDialogs", () => {
 
         fireEvent.click(screen.getByRole("button", {name: "削除"}))
         expect(submitDialog).toHaveBeenCalledTimes(1)
+    })
+
+    // 操作進行中はキャンセル・閉じるボタン・Escapeキーのいずれでも閉じないことを検証
+    it("操作中はキャンセルや閉じる操作およびEscapeキーでダイアログを閉じない", () => {
+        const closeDialog = vi.fn() // 閉じるコールバック
+        const {rerender} = render(
+            <ConfigListDialogs
+                controller={createController({
+                    isOperating: true,
+                    closeDialog,
+                })}
+            />,
+        )
+
+        const cancelButton = screen.getByRole("button", {
+            name: "キャンセル",
+        }) as HTMLButtonElement
+        expect(cancelButton.disabled).toBe(true)
+
+        // 操作中はキャンセル・閉じるボタン・Escapeキーで閉じない
+        fireEvent.click(cancelButton)
+        fireEvent.click(screen.getByRole("button", {name: "ダイアログを閉じる"}))
+        fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"})
+        expect(closeDialog).not.toHaveBeenCalled()
+
+        // 操作完了後は閉じるボタンでダイアログを閉じられる
+        rerender(
+            <ConfigListDialogs
+                controller={createController({
+                    isOperating: false,
+                    closeDialog,
+                })}
+            />,
+        )
+        fireEvent.click(screen.getByRole("button", {name: "ダイアログを閉じる"}))
+        expect(closeDialog).toHaveBeenCalledTimes(1)
+    })
+
+    // 構成名入力欄でIME変換中のEnterキーを無視することを検証
+    it("構成名入力欄でIME変換中のEnterキーでは確定しない", () => {
+        const submitDialog = vi.fn().mockResolvedValue(undefined) // 確定コールバック
+
+        render(
+            <ConfigListDialogs
+                controller={createController({submitDialog})}
+            />,
+        )
+
+        const input = screen.getByRole("textbox")
+
+        fireEvent.keyDown(input, {key: "Enter", isComposing: true})
+        expect(submitDialog).not.toHaveBeenCalled()
+
+        fireEvent.keyDown(input, {key: "Enter", isComposing: false})
+        expect(submitDialog).toHaveBeenCalledTimes(1)
+    })
+
+    // 絵文字を1文字として数えUTF-16基準のmaxLength属性で切り詰めないことを検証
+    it("構成名入力欄にUTF-16のmaxLengthを付けず絵文字を1文字で数える", () => {
+        // 絵文字50文字の構成名
+        const emojiName = "🚲".repeat(50)
+
+        render(
+            <ConfigListDialogs
+                controller={createController({
+                    dialogName: emojiName,
+                    isNameValid: true,
+                })}
+            />,
+        )
+
+        const input = screen.getByRole("textbox")
+        expect(input.getAttribute("maxlength")).toBeNull()
+        screen.getByText("50 / 50文字")
     })
 })

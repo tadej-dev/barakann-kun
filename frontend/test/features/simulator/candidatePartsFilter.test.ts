@@ -261,6 +261,18 @@ describe("collectBrands", () => {
 
         expect(collectBrands(parts)).toEqual(["Shimano", "SRAM"])
     })
+
+    // 前後空白付きブランド名は空白のみを除外しつつ元の表記を保持して収集
+    it("前後空白付きブランド名と空白のみブランド名を正しく扱う", () => {
+        // 前後空白付き・空白のみのブランド名を持つパーツ
+        const parts = [
+            createPart({id: 1, brandName: "  Shimano  "}),
+            createPart({id: 2, brandName: "SRAM"}),
+            createPart({id: 3, brandName: "   "}),
+        ]
+
+        expect(collectBrands(parts)).toEqual(["  Shimano  ", "SRAM"])
+    })
 })
 
 // 規格・メーカー・コックピット・適合・年式による絞り込みを保証
@@ -535,6 +547,212 @@ describe("filterCandidateParts", () => {
 
         expect(compatibleOnly.map((part) => part.id)).toEqual([1])
     })
+
+    // 適合のみ表示ではadvisory判定とマップ未登録IDを除外
+    it("適合のみではadvisoryと判定未登録IDを除外する", () => {
+        // 判定状態が異なる3件のパーツ
+        const parts = [
+            createPart({id: 1}),
+            createPart({id: 2}),
+            createPart({id: 3}),
+        ]
+        // ID 1は適合、ID 2はadvisory、ID 3はマップ未登録
+        const compatibilityByPartId = new Map<number, CompatibilityResult | null>([
+            [1, compatibility("compatible")],
+            [2, compatibility("advisory")],
+        ])
+
+        // 適合のみの絞り込み結果
+        const result = filterCandidateParts(
+            parts,
+            filters({viewMode: "compatibleOnly"}),
+            compatibilityByPartId,
+        )
+
+        expect(result.map((part) => part.id)).toEqual([1])
+    })
+
+    // コックピット絞り込みでstandard・open・dedicatedを識別しunknownを除外
+    it("コックピット状態のstandard・open・dedicatedを絞り込みunknownを除外する", () => {
+        // コックピット状態が異なる4件のフレーム一覧
+        const frames = [
+            createPart({
+                id: 1,
+                categoryKey: "frame",
+                specifications: {cockpit_interface: "standard_1_1_8"},
+            }),
+            createPart({
+                id: 2,
+                categoryKey: "frame",
+                specifications: {cockpit_interface: "fsa_acr"},
+            }),
+            createPart({
+                id: 3,
+                categoryKey: "frame",
+                specifications: {cockpit_interface: "custom_dedicated"},
+            }),
+            createPart({
+                id: 4,
+                categoryKey: "frame",
+                specifications: {},
+            }),
+        ]
+
+        expect(
+            filterCandidateParts(frames, filters({cockpits: ["standard"]}), new Map())
+                .map((part) => part.id),
+        ).toEqual([1])
+        expect(
+            filterCandidateParts(frames, filters({cockpits: ["open"]}), new Map())
+                .map((part) => part.id),
+        ).toEqual([2])
+        expect(
+            filterCandidateParts(frames, filters({cockpits: ["dedicated"]}), new Map())
+                .map((part) => part.id),
+        ).toEqual([3])
+        // 全コックピット状態を選択しても未確認(unknown)フレームは除外
+        expect(
+            filterCandidateParts(
+                frames,
+                filters({cockpits: ["included", "standard", "open", "dedicated"]}),
+                new Map(),
+            ).map((part) => part.id),
+        ).toEqual([1, 2, 3])
+    })
+
+    // 2つの規格条件のAND適用と規格・表示モード・ブランド・コックピットの複合絞り込みを検証
+    it("複数規格ANDと規格・表示モード・ブランド・コックピットの複合条件を適用する", () => {
+        // 2つの規格フィルターのAND判定用パーツ
+        const specParts = [
+            createPart({
+                id: 1,
+                brandName: "Shimano",
+                specifications: {freehub_body: "shimano_hg", drivetrain_speed: "12"},
+            }),
+            createPart({
+                id: 2,
+                brandName: "Shimano",
+                specifications: {freehub_body: "shimano_hg", drivetrain_speed: "11"},
+            }),
+            createPart({
+                id: 3,
+                brandName: "SRAM",
+                specifications: {freehub_body: "shimano_hg", drivetrain_speed: "12"},
+            }),
+            createPart({
+                id: 4,
+                brandName: "Shimano",
+                specifications: {freehub_body: "shimano_hg", drivetrain_speed: "12"},
+            }),
+        ]
+        // ID 1は適合、ID 4は非互換
+        const partCompatibility = new Map<number, CompatibilityResult | null>([
+            [1, compatibility("compatible")],
+            [2, compatibility("compatible")],
+            [3, compatibility("compatible")],
+            [4, compatibility("incompatible")],
+        ])
+
+        // 2規格AND × viewMode × brand の絞り込み結果
+        const nonFrameResult = filterCandidateParts(
+            specParts,
+            filters({
+                brands: ["Shimano"],
+                viewMode: "compatibleOnly",
+                specs: {freehub_body: ["shimano_hg"], drivetrain_speed: ["12"]},
+            }),
+            partCompatibility,
+        )
+        expect(nonFrameResult.map((part) => part.id)).toEqual([1])
+
+        // 規格 × ブランド × コックピット × 表示モードのフレーム複合条件
+        const frames = [
+            createPart({
+                id: 10,
+                categoryKey: "frame",
+                brandName: "BrandA",
+                specifications: {
+                    bb_standard: "bsa",
+                    cockpit_interface: "standard_1_1_8",
+                },
+            }),
+            createPart({
+                id: 11,
+                categoryKey: "frame",
+                brandName: "BrandA",
+                specifications: {
+                    bb_standard: "bb86",
+                    cockpit_interface: "standard_1_1_8",
+                },
+            }),
+            createPart({
+                id: 12,
+                categoryKey: "frame",
+                brandName: "BrandB",
+                specifications: {
+                    bb_standard: "bsa",
+                    cockpit_interface: "standard_1_1_8",
+                },
+            }),
+            createPart({
+                id: 13,
+                categoryKey: "frame",
+                brandName: "BrandA",
+                specifications: {
+                    bb_standard: "bsa",
+                    cockpit_interface: "fsa_acr",
+                },
+            }),
+        ]
+        // フレームの複合条件結果（フレームは適合のみ表示でも除外されない）
+        const frameResult = filterCandidateParts(
+            frames,
+            filters({
+                brands: ["BrandA"],
+                viewMode: "compatibleOnly",
+                cockpits: ["standard"],
+                specs: {bb_standard: ["bsa"]},
+            }),
+            new Map([[10, compatibility("incompatible")]]),
+        )
+        expect(frameResult.map((part) => part.id)).toEqual([10])
+    })
+
+    // 前後空白や空要素を含むカンマ区切りfreehub_bodyの分解と絞り込みを検証
+    it("空白や空要素を含むfreehub_bodyを分解して選択肢生成と絞り込みに使う", () => {
+        // 空白・空要素入りのフリーボディ規格を持つパーツ
+        const parts = [
+            createPart({
+                id: 1,
+                specifications: {freehub_body: " sram_xdr , shimano_hg "},
+            }),
+            createPart({
+                id: 2,
+                specifications: {freehub_body: "sram_xdr,,shimano_hg"},
+            }),
+            createPart({
+                id: 3,
+                specifications: {freehub_body: "campagnolo_n3w"},
+            }),
+        ]
+
+        // 空要素を含めず一意な選択肢を生成
+        const specFilters = buildSpecFilters(parts)
+        const freehubFilter = specFilters.find((item) => item.key === "freehub_body")
+        expect(freehubFilter?.options.map((option) => option.value)).toEqual([
+            "campagnolo_n3w",
+            "shimano_hg",
+            "sram_xdr",
+        ])
+
+        // 空白・空要素を含むパーツがsram_xdrで一致
+        const matched = filterCandidateParts(
+            parts,
+            filters({specs: {freehub_body: ["sram_xdr"]}}),
+            new Map(),
+        )
+        expect(matched.map((part) => part.id)).toEqual([1, 2])
+    })
 })
 
 // 絞り込み選択肢の追加・削除を保証
@@ -556,7 +774,7 @@ describe("toggleSelection", () => {
 describe("hasCompatibilityInfo", () => {
     // 確定した適合/非互換が1件でもあれば true
     it("比較相手が存在する場合は true を返す", () => {
-        // 判定済みと未確認が混在するパーツ
+        // 判定済みと判定なしが混在するパーツ
         const parts = [createPart({id: 1}), createPart({id: 2})]
         // パーツIDごとの適合判定結果
         const compatibilityByPartId = new Map<number, CompatibilityResult | null>([
@@ -567,9 +785,9 @@ describe("hasCompatibilityInfo", () => {
         expect(hasCompatibilityInfo(parts, compatibilityByPartId)).toBe(true)
     })
 
-    // 全て未確認(null)なら false（比較相手なし）
-    it("全て未確認の場合は false を返す", () => {
-        // 判定結果が未確認のパーツ
+    // すべて判定なし（null）なら false（比較相手なし）
+    it("すべて判定なし（null）の場合は false を返す", () => {
+        // 判定結果が無い（null）パーツ
         const parts = [createPart({id: 1})]
         // パーツIDごとの適合判定結果
         const compatibilityByPartId = new Map<number, CompatibilityResult | null>([
@@ -577,6 +795,23 @@ describe("hasCompatibilityInfo", () => {
         ])
 
         expect(hasCompatibilityInfo(parts, compatibilityByPartId)).toBe(false)
+    })
+
+    // unknownやadvisoryの判定結果がある場合も判定情報ありと判定
+    it("statusがunknownまたはadvisoryの場合はtrueを返す", () => {
+        // unknown判定のみのパーツ
+        const unknownParts = [createPart({id: 1})]
+        const unknownMap = new Map<number, CompatibilityResult | null>([
+            [1, compatibility("unknown")],
+        ])
+        expect(hasCompatibilityInfo(unknownParts, unknownMap)).toBe(true)
+
+        // advisory判定のみのパーツ
+        const advisoryParts = [createPart({id: 2})]
+        const advisoryMap = new Map<number, CompatibilityResult | null>([
+            [2, compatibility("advisory")],
+        ])
+        expect(hasCompatibilityInfo(advisoryParts, advisoryMap)).toBe(true)
     })
 })
 

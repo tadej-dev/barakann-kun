@@ -36,6 +36,7 @@ export default defineConfig([
   {
     files: [
       "playwright.config.ts", // Playwrightの設定
+      "playwright.prod.config.ts", // 本番配信スモーク用Playwrightの設定
       "test/e2e/**/*.ts", // E2Eのテスト・fixture・Page Object
     ],
     languageOptions: {
