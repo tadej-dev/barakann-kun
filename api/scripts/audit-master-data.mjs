@@ -31,9 +31,10 @@
 //      (公式資料に規格の記載が無い場合があるため失敗にしない)
 // 使い方(api ディレクトリで): npm run master:audit
 
-import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { openLocalDatabase } from "./local-d1.mjs";
 
 const apiDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -500,31 +501,22 @@ export const AUDIT_QUERIES = {
         "SELECT part_id, spec_key, spec_value FROM part_specifications ORDER BY id;",
 };
 
-// ローカルD1に SELECT を投げ、結果行を返す。
-function query(sql) {
-    const out = execFileSync(
-        "npx",
-        ["wrangler", "d1", "execute", "DB", "--local", "--json", "--command", sql],
-        {
-            cwd: apiDir,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-            maxBuffer: 256 * 1024 * 1024,
-        },
-    );
-    return JSON.parse(out.slice(out.indexOf("[")))[0].results;
-}
-
-// ローカルD1から監査に必要な行を読み込む
+// ローカルD1の本体SQLiteを単一接続で開いて監査に必要な行を読み込む
 function loadAuditData() {
-    return {
-        parts: query(AUDIT_QUERIES.parts),
-        categories: query(AUDIT_QUERIES.categories),
-        brands: query(AUDIT_QUERIES.brands),
-        blockedCategories: query(AUDIT_QUERIES.blockedCategories),
-        includedItems: query(AUDIT_QUERIES.includedItems),
-        specifications: query(AUDIT_QUERIES.specifications),
-    };
+    const db = openLocalDatabase(apiDir, { readonly: true });
+
+    try {
+        return {
+            parts: db.prepare(AUDIT_QUERIES.parts).all(),
+            categories: db.prepare(AUDIT_QUERIES.categories).all(),
+            brands: db.prepare(AUDIT_QUERIES.brands).all(),
+            blockedCategories: db.prepare(AUDIT_QUERIES.blockedCategories).all(),
+            includedItems: db.prepare(AUDIT_QUERIES.includedItems).all(),
+            specifications: db.prepare(AUDIT_QUERIES.specifications).all(),
+        };
+    } finally {
+        db.close();
+    }
 }
 
 // カテゴリーIDからキーを引ける表を作る

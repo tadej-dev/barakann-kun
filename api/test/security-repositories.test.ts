@@ -258,30 +258,51 @@ describe("security-sensitive D1 queries", () => {
 
     it("保存時にスロットのカテゴリーと前後位置を検証する", async () => {
         const database = {
-            // パーツ検証用の実行部を用意
-            prepare() {
+            // パーツ検証用の並列クエリに応じて結果を返す実行部を用意
+            prepare(sql: string) {
                 return {
-                    // D1のbind呼び出しに合わせて実行部を返す
+                    // D1のbind呼び出しに合わせてSQL別の検証データを返す
                     bind() {
                         return {
-                            all: async () => ({
-                                results: [
-                                    {
-                                        id: 1,
-                                        price: 100,
-                                        weight: 100,
-                                        category_key: "frame",
-                                        allowed_position: null,
-                                    },
-                                    {
-                                        id: 2,
-                                        price: 200,
-                                        weight: 200,
-                                        category_key: "disc_rotor",
-                                        allowed_position: "front",
-                                    },
-                                ],
-                            }),
+                            all: async () => {
+                                // 規格テーブルの照会には前後位置制限だけを返す
+                                if (sql.includes("FROM part_specifications")) {
+                                    return {
+                                        results: [
+                                            {
+                                                part_id: 2,
+                                                spec_key: "allowed_position",
+                                                spec_value: "front",
+                                            },
+                                        ],
+                                    }
+                                }
+
+                                // 排他カテゴリー・付属品照会は空配列を返す
+                                if (
+                                    sql.includes("FROM part_blocked_categories") ||
+                                    sql.includes("FROM part_included_items")
+                                ) {
+                                    return {results: []}
+                                }
+
+                                return {
+                                    results: [
+                                        {
+                                            id: 1,
+                                            price: 100,
+                                            weight: 100,
+                                            category_key: "frame",
+                                        },
+                                        {
+                                            id: 2,
+                                            price: 200,
+                                            weight: 200,
+                                            category_key: "disc_rotor",
+                                        },
+                                    ],
+                                }
+                            },
                         }
                     },
                 }

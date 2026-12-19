@@ -53,6 +53,38 @@ async function queryRows<T>(
     return result.results
 }
 
+// RETURNINGで返す作成日時行
+type ReturningCreatedAtRow = {
+    created_at: string
+}
+
+// 検証済みパーツ入力とスナップショットからスロット順の保存パーツ配列を組み立て
+function buildSavedBuildParts(
+    parts: SavedBuildPartInput[],
+    snapshots: Map<number, {id: number; price: number; weight: number}>,
+): SavedBuildPart[] {
+    return [...parts]
+        // SQLiteのORDER BY slot_key ASC（バイナリ/UTF-8コード順）に一致させる
+        .sort((left, right) => (
+            left.slotKey < right.slotKey ? -1 : left.slotKey > right.slotKey ? 1 : 0
+        ))
+        .map((part) => {
+            const snapshot = snapshots.get(part.partId)
+
+            // 事前検証で取得済みのパーツが無い場合は欠落エラー
+            if (!snapshot) {
+                throw new MissingSavedBuildPartsError([part.partId])
+            }
+
+            return {
+                slotKey: part.slotKey,
+                partId: part.partId,
+                price: snapshot.price,
+                weight: snapshot.weight,
+            }
+        })
+}
+
 // D1を利用した保存構成リポジトリ
 export class D1SavedBuildRepository implements SavedBuildRepository {
     // 保存構成の所有者条件を各操作で統一し、更新系は世代条件も検証
@@ -195,14 +227,15 @@ export class D1SavedBuildRepository implements SavedBuildRepository {
             throw new SavedBuildLimitExceededError()
         }
 
-        const build = await this.findById(userId, id)
-
-        // 作成直後に構成を取得できない場合は異常として扱う
-        if (!build) {
-            throw new Error("保存構成の作成結果を取得できませんでした")
+        // 登録直後の再SELECTを省き、確定済みの値と検証済みスナップショットから返却
+        return {
+            id,
+            name,
+            version: 1,
+            createdAt: now,
+            updatedAt: now,
+            parts: buildSavedBuildParts(parts, snapshots),
         }
-
-        return build
     }
 
     // 世代と更新トークンを検証して構成とパーツを更新
@@ -234,7 +267,8 @@ export class D1SavedBuildRepository implements SavedBuildRepository {
                  `UPDATE saved_builds
                  SET name = ?, version = version + 1,
                      updated_at = ?, update_token = ?
-                 WHERE id = ? AND user_id = ? AND version = ?`,
+                 WHERE id = ? AND user_id = ? AND version = ?
+                 RETURNING created_at`,
             ).bind(name, now, updateToken, buildId, userId, version),
             this.database.prepare(
                 `DELETE FROM saved_build_parts
@@ -289,14 +323,26 @@ export class D1SavedBuildRepository implements SavedBuildRepository {
                 : {kind: "not_found"}
         }
 
-        const build = await this.findById(userId, buildId)
+        // RETURNINGから既存の作成日時を取得し、更新直後のfindById(2クエリ)を省く
+        const returningRows = buildUpdate.results as ReturningCreatedAtRow[] | undefined
+        const createdAt = returningRows?.[0]?.created_at
 
-        // 更新後の構成を取得できない場合は異常として扱う
-        if (!build) {
+        // 作成日時が返らない場合は異常として扱う
+        if (!createdAt) {
             throw new Error("保存構成の更新結果を取得できませんでした")
         }
 
-        return {kind: "updated", build}
+        return {
+            kind: "updated",
+            build: {
+                id: buildId,
+                name,
+                version: version + 1,
+                createdAt,
+                updatedAt: now,
+                parts: buildSavedBuildParts(parts, snapshots),
+            },
+        }
     }
 
     // 世代を検証して構成名だけを変更

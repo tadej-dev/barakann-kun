@@ -137,6 +137,27 @@ export function useCandidatePartsTable(
         specFilters,
     ])
 
+    // ソートやフィルター変更でNFKC正規化をやり直さないようパーツ単位で検索語を事前生成
+    const normalizedSearchValuesByPartId = useMemo(() => {
+        const index = new Map<number, string[]>() // パーツIDごとの正規化済み検索文字列一覧
+
+        for (const part of parts) {
+            const values = [
+                part.name,
+                part.modelName,
+                part.variantName,
+                part.edition,
+                part.modelYear != null ? String(part.modelYear) : null,
+            ]
+                .filter((value): value is string => Boolean(value))
+                .map((value) => value.normalize("NFKC").toLocaleLowerCase("ja-JP"))
+
+            index.set(part.id, values)
+        }
+
+        return index
+    }, [parts])
+
     // 絞り込み・モデル集約・並び替え後の候補行
     const candidateRows = useMemo(() => {
         // 全角・半角、大文字・小文字を統一した検索文字列
@@ -145,19 +166,13 @@ export function useCandidatePartsTable(
             .normalize("NFKC")
             .toLocaleLowerCase("ja-JP")
 
-        // 製品名・年式・世代で絞り込み、続けて種類別フィルターを純関数へ委ねる。
-        const searchedParts = parts.filter((part) =>
-            !normalizedQuery || [
-                part.name,
-                part.modelName,
-                part.variantName,
-                part.edition,
-                part.modelYear != null ? String(part.modelYear) : null,
-            ].some((value) => value
-                ?.normalize("NFKC")
-                .toLocaleLowerCase("ja-JP")
-                .includes(normalizedQuery)),
-        )
+        // 事前正規化済みの製品名・年式・世代で絞り込み、続けて種類別フィルターを純関数へ委ねる
+        const searchedParts = normalizedQuery
+            ? parts.filter((part) =>
+                (normalizedSearchValuesByPartId.get(part.id) ?? []).some(
+                    (value) => value.includes(normalizedQuery),
+                ))
+            : parts
 
         const filteredParts = filterCandidateParts(
             searchedParts,
@@ -235,6 +250,7 @@ export function useCandidatePartsTable(
         })
     }, [
         parts,
+        normalizedSearchValuesByPartId,
         compatibilityByPartId,
         effectiveFilters,
         searchQuery,

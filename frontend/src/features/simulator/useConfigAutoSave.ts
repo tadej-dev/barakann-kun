@@ -8,14 +8,14 @@ import {
 } from "@/features/auth/authEvents"
 
 import {toSavedBuildParts} from "@/features/saved-builds/savedBuildMapper"
+import {AUTO_SAVE_DELAY_MS} from "@/features/simulator/autoSaveConstants"
 import type {ConfigCollection} from "@/features/simulator/useConfigCollection"
 import type {
     ConfigId,
     SelectedParts,
 } from "@/features/simulator/simulatorTypes"
 
-// パーツ比較中の細切れ保存を抑える自動保存の待ち時間（2秒）
-export const AUTO_SAVE_DELAY_MS = 2000
+export {AUTO_SAVE_DELAY_MS}
 
 // useConfigAutoSaveが受け取るプロパティ
 type UseConfigAutoSaveProps = {

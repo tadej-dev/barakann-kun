@@ -1,6 +1,6 @@
 import {Filter} from "lucide-react"
 
-import {Badge} from "@/components/ui/badge"
+import {Badge} from "@/components/reui/badge"
 import {Button} from "@/components/ui/button"
 import {
     DropdownMenu,
@@ -153,7 +153,11 @@ export function CandidatePartsFilterMenu({
                 {/* 件数の有無でボタンの幅が変わらないようにする */}
                 <span className="flex w-7 justify-center">
                     {activeFilterCount > 0 && (
-                        <Badge variant="secondary" aria-label={`適用中${activeFilterCount}件`}>
+                        <Badge
+                            variant="secondary"
+                            radius="full"
+                            aria-label={`適用中${activeFilterCount}件`}
+                        >
                             {activeFilterCount}
                         </Badge>
                     )}

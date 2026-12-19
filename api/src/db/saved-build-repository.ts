@@ -177,11 +177,10 @@ export function isMissingSavedBuildSchemaError(error: unknown): boolean {
 
 // 保存構成APIが必要とするスロット・パーツの組み合わせを検証する行
 type ValidatablePartRow = {
-    id: number
-    price: number
-    weight: number
-    category_key: string
-    allowed_position: string | null
+    id: number // パーツID
+    price: number // 価格
+    weight: number // 重量
+    category_key: string // カテゴリーキー
 }
 
 // パーツとカテゴリーの関連行
@@ -249,24 +248,61 @@ export async function loadValidatedPartSnapshots(
         return new Map()
     }
 
-    const rows = await queryRows<ValidatablePartRow>(
-        database,
-        `SELECT parts.id,
-                parts.price,
-                parts.weight,
-                categories.key AS category_key,
-                (
-                    SELECT specification.spec_value
-                    FROM part_specifications AS specification
-                    WHERE specification.part_id = parts.id
-                      AND specification.spec_key = 'allowed_position'
-                    LIMIT 1
-                ) AS allowed_position
-         FROM parts
-         JOIN categories ON categories.id = parts.category_id
-         WHERE parts.id IN (${placeholders(partIds.length)})`,
-        partIds,
-    )
+    // 存在確認・仕様取得・占有取得を並列1往復で実行し、相関サブクエリによる二重読取を省く
+    const placeholdersSql = placeholders(partIds.length)
+    const [rows, blockedCategoryRows, includedCategoryRows, specificationRows] =
+        await Promise.all([
+            queryRows<ValidatablePartRow>(
+                database,
+                `SELECT parts.id,
+                        parts.price,
+                        parts.weight,
+                        categories.key AS category_key
+                 FROM parts
+                 JOIN categories ON categories.id = parts.category_id
+                 WHERE parts.id IN (${placeholdersSql})`,
+                partIds,
+            ),
+            queryRows<PartCategoryRelationRow>(
+                database,
+                `SELECT blocked.part_id, categories.key AS category_key
+                 FROM part_blocked_categories AS blocked
+                 JOIN categories ON categories.id = blocked.category_id
+                 WHERE blocked.part_id IN (${placeholdersSql})`,
+                partIds,
+            ),
+            queryRows<PartCategoryRelationRow>(
+                database,
+                `SELECT items.part_id, categories.key AS category_key
+                 FROM part_included_items AS items
+                 JOIN categories ON categories.id = items.included_category_id
+                 WHERE items.part_id IN (${placeholdersSql})`,
+                partIds,
+            ),
+            queryRows<PartSpecificationRow>(
+                database,
+                `SELECT part_id, spec_key, spec_value
+                 FROM part_specifications
+                 WHERE part_id IN (${placeholdersSql})`,
+                partIds,
+            ),
+        ])
+    // パーツごとの許容前後位置（最初のallowed_position規格を保持）
+    const allowedPositionByPartId = new Map<number, string>()
+
+    for (const row of specificationRows) {
+        // allowed_position以外の規格や既登録パーツはスキップ
+        if (
+            row.spec_key !== "allowed_position" ||
+            allowedPositionByPartId.has(row.part_id) ||
+            typeof row.spec_value !== "string"
+        ) {
+            continue
+        }
+
+        allowedPositionByPartId.set(row.part_id, row.spec_value)
+    }
+
     // パーツIDから照会結果を引くための表
     const rowsByPartId = new Map(rows.map((row) => [row.id, row]))
     // partsテーブルに存在しないパーツID
@@ -337,7 +373,12 @@ export async function loadValidatedPartSnapshots(
         }
 
         // 前後位置の指定がある場合は反対側への保存を防ぐ
-        if (isAllowedPositionMismatch(row.allowed_position, slot.position)) {
+        if (
+            isAllowedPositionMismatch(
+                allowedPositionByPartId.get(slot.partId) ?? null,
+                slot.position,
+            )
+        ) {
             // 前後指定のあるパーツが反対側へ保存されることを防ぐ
             issues.push({
                 slotKey: slot.slotKey,
@@ -400,34 +441,6 @@ export async function loadValidatedPartSnapshots(
     }
 
     // 保存時も候補選択と同じ規格判定を行い、古い画面や直接API呼び出しを信頼しない
-    // IN句へ渡すプレースホルダー一覧
-    const placeholdersSql = placeholders(partIds.length)
-    const [blockedCategoryRows, includedCategoryRows, specificationRows] =
-        await Promise.all([
-            queryRows<PartCategoryRelationRow>(
-                database,
-                `SELECT blocked.part_id, categories.key AS category_key
-                 FROM part_blocked_categories AS blocked
-                 JOIN categories ON categories.id = blocked.category_id
-                 WHERE blocked.part_id IN (${placeholdersSql})`,
-                partIds,
-            ),
-            queryRows<PartCategoryRelationRow>(
-                database,
-                `SELECT items.part_id, categories.key AS category_key
-                 FROM part_included_items AS items
-                 JOIN categories ON categories.id = items.included_category_id
-                 WHERE items.part_id IN (${placeholdersSql})`,
-                partIds,
-            ),
-            queryRows<PartSpecificationRow>(
-                database,
-                `SELECT part_id, spec_key, spec_value
-                 FROM part_specifications
-                 WHERE part_id IN (${placeholdersSql})`,
-                partIds,
-            ),
-        ])
     // パーツごとの選択不可カテゴリー
     const blockedCategoryKeys = new Map<number, Set<string>>()
     // パーツごとの規格キーと値

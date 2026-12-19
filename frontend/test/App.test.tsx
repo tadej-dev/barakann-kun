@@ -26,14 +26,14 @@ afterEach(cleanup)
 
 // 使い方ページのルート表示を保証
 describe("App", () => {
-    // 使い方ページのルートが表示される
-    it("/guide で使い方ページを表示する", () => {
+    // 遅延読み込みされた使い方ページのルートが表示される
+    it("/guide で使い方ページを表示する", async () => {
         render(
             <MemoryRouter initialEntries={["/guide"]}>
                 <App />
             </MemoryRouter>,
         )
 
-        screen.getByRole("heading", {name: "使い方"})
+        await screen.findByRole("heading", {name: "使い方"})
     })
 })

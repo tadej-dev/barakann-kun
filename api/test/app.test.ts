@@ -407,7 +407,7 @@ describe("catalog API", () => {
         const response = await app.request("/api/categories")
 
         expect(response.status).toBe(200)
-        expect(response.headers.get("cache-control")).toBe("public, max-age=3600")
+        expect(response.headers.get("cache-control")).toBe("public, max-age=3600, stale-while-revalidate=86400")
         expect(await response.json()).toEqual([category])
     })
 
@@ -415,7 +415,7 @@ describe("catalog API", () => {
         const response = await app.request("/api/parts?category=frame")
 
         expect(response.status).toBe(200)
-        expect(response.headers.get("cache-control")).toBe("public, max-age=3600")
+        expect(response.headers.get("cache-control")).toBe("public, max-age=3600, stale-while-revalidate=86400")
         expect(await response.json()).toEqual([part])
     })
 
@@ -435,7 +435,7 @@ describe("catalog API", () => {
         )
 
         expect(response.status).toBe(200)
-        expect(response.headers.get("cache-control")).toBe("public, max-age=3600")
+        expect(response.headers.get("cache-control")).toBe("public, max-age=3600, stale-while-revalidate=86400")
         expect(await response.json()).toEqual([part])
         expect(catalogRepository.lastPartIds).toEqual([1, 2])
     })

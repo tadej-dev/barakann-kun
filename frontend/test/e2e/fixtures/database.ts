@@ -55,6 +55,39 @@ function executeE2eD1(sql: string): void {
     }
 }
 
+const EXEC_E2E_D1_SCRIPT = path.resolve(API_DIR, "scripts", "exec-e2e-d1.mjs") // D1直操作スクリプト
+
+// E2E専用D1に対して許可済み操作をbetter-sqlite3スクリプト経由で実行
+function runE2eD1Command(command: "delete-user" | "delete-session", value: string): void {
+    // npx wrangler経由の起動オーバーヘッドを省き、nodeでローカルSQLiteを直接更新
+    const result = spawnSync(
+        process.execPath,
+        [EXEC_E2E_D1_SCRIPT, command, value],
+        {
+            cwd: API_DIR,
+            encoding: "utf8",
+            env: { ...process.env, CI: "1" },
+        },
+    )
+
+    // 失敗時は実行した操作と出力を残す
+    if (result.status !== 0) {
+        throw new Error(
+            `E2E用D1の操作に失敗 (${command})\n${result.stdout}\n${result.stderr}`,
+        )
+    }
+}
+
+// 指定ユーザーのアカウント・保存構成・セッションだけをE2E D1から削除
+export function deleteE2eUserDataById(userId: string): void {
+    runE2eD1Command("delete-user", userId)
+}
+
+// 指定セッショントークンの行だけをE2E D1から削除し、実環境の失効状態を再現
+export function deleteE2eSessionByToken(sessionToken: string): void {
+    runE2eD1Command("delete-session", sessionToken)
+}
+
 // アカウント・保存構成・セッションを消してE2E開始時の状態へ戻す
 export function resetE2eUserData(): void {
     executeE2eD1(RESET_USER_DATA_SQL)

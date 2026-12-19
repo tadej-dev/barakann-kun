@@ -1,3 +1,9 @@
+import {
+    DEFAULT_MOCK_PROFILE,
+    setMockGoogleProfile,
+} from "../fixtures/multiuser"
+import { Header } from "../fixtures/pages/Header"
+import { SimulatorPage } from "../fixtures/pages/SimulatorPage"
 import { expect, test } from "../fixtures/test"
 import {
     cancelDialog,
@@ -33,10 +39,51 @@ import {
 
 // ログイン中の構成一覧・表示順・エラー処理をサーバーAPIと突き合わせて確認
 test.describe("サーバー保存の構成管理", () => {
-    // 各テストの後にアカウントの構成を空へ戻し、次のテストへ残さない
-    test.afterEach(async ({ page }) => {
-        await clearAccountBuildsAfterTest(page)
+    // テストファイル内で使い回す既定ユーザーのログインCookie
+    let authCookies: Awaited<
+        ReturnType<import("@playwright/test").BrowserContext["cookies"]>
+    > = []
+    let cleanedAfterPreviousTest = false // 直前のafterEachで全削除を済ませたか
+
+    // ファイル開始時に1回だけログインし、全テストのOAuth往復を省略
+    test.beforeAll(async ({ browser }) => {
+        const context = await browser.newContext()
+
+        try {
+            const page = await context.newPage()
+            const header = new Header(page)
+            const simulatorPage = new SimulatorPage(page)
+
+            await setMockGoogleProfile(DEFAULT_MOCK_PROFILE)
+            await simulatorPage.goto()
+            await header.loginButton.click()
+            await expect(header.accountMenuButton).toBeVisible({
+                timeout: 20_000,
+            })
+            authCookies = await context.cookies()
+        } finally {
+            await context.close()
+        }
     })
+
+    // 各テストの後にアカウントの構成を空へ戻し、実際に清掃できた場合だけ次回削除を省略
+    test.afterEach(async ({ page }) => {
+        cleanedAfterPreviousTest = await clearAccountBuildsAfterTest(page)
+    })
+
+    // 共有Cookieを使って構成1だけのサーバーモードを開く
+    async function openPreparedServerMode(
+        context: Parameters<typeof openServerMode>[0],
+    ) {
+        // 途中失敗時に前回フラグが次テストへ残らないよう呼出前に消費
+        const skipInitialDelete = cleanedAfterPreviousTest
+        cleanedAfterPreviousTest = false
+
+        await openServerMode(context, {
+            cookies: authCookies,
+            skipInitialDelete,
+        })
+    }
 
     // 構成の作成・名前変更・クリア・削除がサーバーへ保存されることを保証
     test("構成を作成・名前変更・クリア・削除できる", async ({
@@ -48,7 +95,7 @@ test.describe("サーバー保存の構成管理", () => {
     }) => {
         // 画面更新と複数のAPI操作を含むため、上限時間を延ばす
         test.slow()
-        await openServerMode({ page, header, simulatorPage, configList, auth })
+        await openPreparedServerMode({ page, header, simulatorPage, configList, auth })
 
         // 複製元のパーツを用意するため、構成1の先頭フレームを選ぶ
         await selectFirstFrameAndWait(
@@ -107,7 +154,7 @@ test.describe("サーバー保存の構成管理", () => {
         configList,
         auth,
     }) => {
-        await openServerMode({ page, header, simulatorPage, configList, auth })
+        await openPreparedServerMode({ page, header, simulatorPage, configList, auth })
         await createConfig(page, configList, "構成A")
         await createConfig(page, configList, "構成B")
 
@@ -139,7 +186,7 @@ test.describe("サーバー保存の構成管理", () => {
         configList,
         auth,
     }) => {
-        await openServerMode({ page, header, simulatorPage, configList, auth })
+        await openPreparedServerMode({ page, header, simulatorPage, configList, auth })
         const initialBuild = findServerBuild(
             await fetchServerBuilds(page),
             "構成1",
@@ -188,7 +235,7 @@ test.describe("サーバー保存の構成管理", () => {
         configList,
         auth,
     }) => {
-        await openServerMode({ page, header, simulatorPage, configList, auth })
+        await openPreparedServerMode({ page, header, simulatorPage, configList, auth })
         await selectFirstFrameAndWait(
             page,
             simulatorPage,
@@ -245,7 +292,7 @@ test.describe("サーバー保存の構成管理", () => {
         configList,
         auth,
     }) => {
-        await openServerMode({ page, header, simulatorPage, configList, auth })
+        await openPreparedServerMode({ page, header, simulatorPage, configList, auth })
         await createConfig(page, configList, "削除対象")
         const targetBuild = findServerBuild(
             await fetchServerBuilds(page),
@@ -292,7 +339,7 @@ test.describe("サーバー保存の構成管理", () => {
         configList,
         auth,
     }) => {
-        await openServerMode({ page, header, simulatorPage, configList, auth })
+        await openPreparedServerMode({ page, header, simulatorPage, configList, auth })
         await createConfig(page, configList, "削除対象")
         const targetBuild = findServerBuild(
             await fetchServerBuilds(page),
@@ -336,7 +383,7 @@ test.describe("サーバー保存の構成管理", () => {
     }) => {
         // APIで19件作成するため、上限時間を延ばす
         test.slow()
-        await openServerMode({ page, header, simulatorPage, configList, auth })
+        await openPreparedServerMode({ page, header, simulatorPage, configList, auth })
 
         // 構成1に加えて19件をAPIで作成し、上限の20件にする
         const extraNames = Array.from(
@@ -378,7 +425,7 @@ test.describe("サーバー保存の構成管理", () => {
     }) => {
         // 作り直しと再読み込みを含むため、上限時間を延ばす
         test.slow()
-        await openServerMode({ page, header, simulatorPage, configList, auth })
+        await openPreparedServerMode({ page, header, simulatorPage, configList, auth })
         const lastBuild = findServerBuild(
             await fetchServerBuilds(page),
             "構成1",

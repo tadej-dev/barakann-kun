@@ -8,10 +8,11 @@
     "build": "tsc -b && vite build",
     "e2e": "playwright test",
     "e2e:prod": "npm run build && playwright test --config playwright.prod.config.ts",
+    "e2e:prod:only": "playwright test --config playwright.prod.config.ts",
     "e2e:install": "playwright install chromium",
     "e2e:typecheck": "tsc -p test/e2e/tsconfig.json",
     "e2e:ui": "playwright test --ui",
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-location node_modules/.cache/eslint/",
     "test": "vitest run",
     "preview": "vite preview",
     "test:coverage": "vitest run --coverage"
@@ -26,9 +27,7 @@
     "@tanstack/react-query": "^5.108.7",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide": "^1.24.0",
     "lucide-react": "^1.24.0",
-    "morphicons": "^1.4.2",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-router": "^8.5.1",
@@ -47,7 +46,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
-    "@vitest/coverage-v8": "^4.1.10",
+    "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^10.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.2",
@@ -57,6 +56,6 @@
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.59.2",
     "vite": "^8.3.4",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
   }
 }

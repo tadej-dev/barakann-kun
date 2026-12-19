@@ -78,7 +78,7 @@ test.describe("構成選択バー", () => {
         configList,
     }, testInfo) => {
         // スマホ幅のプロジェクトだけ確認
-        test.skip(testInfo.project.name !== "mobile", "スマホ幅のプロジェクトのみ")
+        test.skip(!testInfo.project.name.startsWith("mobile"), "スマホ幅のプロジェクトのみ")
 
         // トップページを開く
         await page.goto("/")
@@ -106,7 +106,7 @@ test.describe("構成選択バー", () => {
         simulatorPage,
     }, testInfo) => {
         // スマホ幅のプロジェクトだけ確認
-        test.skip(testInfo.project.name !== "mobile", "スマホ幅のプロジェクトのみ")
+        test.skip(!testInfo.project.name.startsWith("mobile"), "スマホ幅のプロジェクトのみ")
 
         await resetBrowserState(page)
         await simulatorPage.goto()
@@ -180,13 +180,19 @@ test.describe("横はみ出し防止", () => {
         page,
     }, testInfo) => {
         // スマホ幅のプロジェクトだけ確認
-        test.skip(testInfo.project.name !== "mobile", "スマホ幅のプロジェクトのみ")
+        test.skip(!testInfo.project.name.startsWith("mobile"), "スマホ幅のプロジェクトのみ")
 
-        const paths = ["/", "/guide", "/terms", "/privacy"]
+        const pages = [
+            { path: "/", ready: () => page.getByRole("region", { name: "選択済みパーツ一覧" }) },
+            { path: "/guide", ready: () => page.getByRole("heading", { name: "使い方", level: 1 }) },
+            { path: "/terms", ready: () => page.getByRole("heading", { name: "利用規約", level: 1 }) },
+            { path: "/privacy", ready: () => page.getByRole("heading", { name: "プライバシーポリシー", level: 1 }) },
+        ] // 横はみ出しを検証する主要ページと表示完了要素
 
-        for (const targetPath of paths) {
-            await page.goto(targetPath)
-            await page.waitForLoadState("networkidle")
+        for (const target of pages) {
+            await page.goto(target.path)
+            // networkidleの固定無通信待機を使わず、各ページの主要要素描画を待つ
+            await expect(target.ready()).toBeVisible()
 
             const { scrollWidth, innerWidth } = await page.evaluate(() => ({
                 scrollWidth: document.documentElement.scrollWidth,
@@ -195,7 +201,7 @@ test.describe("横はみ出し防止", () => {
 
             expect(
                 scrollWidth,
-                `${targetPath} で横はみ出しが発生 (${scrollWidth} > ${innerWidth})`,
+                `${target.path} で横はみ出しが発生 (${scrollWidth} > ${innerWidth})`,
             ).toBeLessThanOrEqual(innerWidth)
         }
     })
@@ -259,7 +265,7 @@ test.describe("ダイアログの表示", () => {
         configList,
     }, testInfo) => {
         // スマホ幅のプロジェクトだけ確認
-        test.skip(testInfo.project.name !== "mobile", "スマホ幅のプロジェクトのみ")
+        test.skip(!testInfo.project.name.startsWith("mobile"), "スマホ幅のプロジェクトのみ")
 
         // トップページを開く
         await page.goto("/")

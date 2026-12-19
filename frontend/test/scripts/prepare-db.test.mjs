@@ -1,4 +1,5 @@
 import {
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -155,5 +156,52 @@ describe("prepare-db", () => {
         expect(readFileSync(copiedDbPath, "utf8")).toBe("dummy-db")
         expect(() => readFileSync(path.join(staleDir, "stale.txt"), "utf8"))
             .toThrow()
+    })
+
+    // 本番スモーク用でも同じD1キャッシュを共有し、空distを作らないことを確認
+    it("e2e-prod指定時も同じキャッシュから複製し空distを作らない", () => {
+        const rootDir = createTempDir()
+        const { apiDir } = createDummyApiDir(rootDir)
+        const hash = computeE2eMigrationHash(apiDir)
+        const cacheDbDir = path.join(
+            apiDir,
+            ".wrangler",
+            "e2e-cache",
+            hash,
+            "v3",
+            "d1",
+            "obj",
+        )
+        mkdirSync(cacheDbDir, { recursive: true })
+        writeFileSync(path.join(cacheDbDir, "db.sqlite"), "prod-cached-db", "utf8")
+
+        const result = prepareE2eDatabase(apiDir, {
+            persistTo: ".wrangler/e2e-prod",
+            ensureEmptyDist: false,
+        })
+        const copiedDbPath = path.join(
+            apiDir,
+            ".wrangler",
+            "e2e-prod",
+            "v3",
+            "d1",
+            "obj",
+            "db.sqlite",
+        )
+        const emptyFrontendDist = path.join(rootDir, "frontend", "dist")
+
+        expect(result).toEqual({ cacheHit: true, hash })
+        expect(readFileSync(copiedDbPath, "utf8")).toBe("prod-cached-db")
+        expect(existsSync(emptyFrontendDist)).toBe(false)
+    })
+
+    // 許可リスト外の永続化先は誤削除防止のため拒否
+    it("許可リスト外のpersistToを安全ガードで拒否", () => {
+        const rootDir = createTempDir()
+        const { apiDir } = createDummyApiDir(rootDir)
+
+        expect(() => prepareE2eDatabase(apiDir, {
+            persistTo: ".wrangler/state",
+        })).toThrow("許可されていないE2E用DBの永続化先です")
     })
 })

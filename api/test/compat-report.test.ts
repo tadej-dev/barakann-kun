@@ -3,16 +3,15 @@ import {describe, expect, it} from "vitest"
 import {buildCompatReport} from "../scripts/compat-report-core"
 import {readCompatExpectation} from "./support/compat-report-expectation"
 
-import {applyMigrations, createSqliteD1} from "./support/sqlite-d1"
+import {createMigratedSqliteD1} from "./support/sqlite-d1"
 
 // 未確認の件数を固定し、データやルールの変更で数字が動いたら気づけるようにする
 // 予測と実装後の確認は scripts/compat-report.mjs と同じ集計処理を使う
 describe("未確認の集計", () => {
     // 集計結果が期待値ファイルと常に一致することを検証
     it("未確認の件数は既知の値のまま", () => {
-        const {sqlite} = createSqliteD1()
+        const {sqlite} = createMigratedSqliteD1()
         try {
-            applyMigrations(sqlite)
             // パーツ・規格・占有カテゴリー
             type PartRow = {id: number; category_key: string}
             type SpecificationRow = {part_id: number; spec_key: string; spec_value: string}

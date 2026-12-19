@@ -5,15 +5,16 @@
   "scripts": {
     "setup": "npm ci --prefix api && npm ci --prefix frontend && npm run db:migrate:local",
     "dev": "concurrently --kill-others --names api,frontend --prefix-colors cyan,magenta \"npm --prefix api run dev\" \"npm --prefix frontend run dev\"",
-    "build": "npm --prefix api run build",
-    "test": "npm --prefix api test && npm --prefix frontend test",
-    "lint": "npm --prefix api run typecheck && npm --prefix frontend run lint",
+    "build": "npm --prefix frontend run build",
+    "test": "concurrently --group --names api-test,fe-test \"npm --prefix api test\" \"npm --prefix frontend test\"",
+    "lint": "concurrently --group --names api-tc,fe-lint \"npm --prefix api run typecheck\" \"npm --prefix frontend run lint\"",
     "check:local-auth": "npm --prefix api run check:local-auth",
     "db:migrate:local": "npm --prefix api run db:migrate:local",
     "db:migrate:remote": "npm --prefix api run db:migrate:remote",
-    "e2e": "npm --prefix frontend run e2e",
+    "e2e": "npm --prefix frontend run e2e --",
     "e2e:prod": "npm --prefix frontend run e2e:prod",
-    "verify": "npm --prefix api run check:production && npm run lint && npm test && npm run build && npm --prefix frontend run e2e:typecheck",
+    "e2e:prod:only": "npm --prefix frontend run e2e:prod:only --",
+    "verify": "concurrently --group --names prod-cfg,api-tc,fe-lint,api-test,fe-test,fe-build,e2e-tc \"npm --prefix api run check:production\" \"npm --prefix api run typecheck\" \"npm --prefix frontend run lint\" \"npm --prefix api test\" \"npm --prefix frontend test\" \"npm --prefix frontend run build\" \"npm --prefix frontend run e2e:typecheck\"",
     "deploy": "npm --prefix api run deploy"
   },
   "devDependencies": {

@@ -12,10 +12,11 @@
 //     parts を ON DELETE RESTRICT で参照するDBでは、保存ビルドを先に消さないと失敗する。
 //   - 生成元はローカルD1。本番から取りたい場合は --remote に切り替える。
 
-import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { openLocalDatabase } from "./local-d1.mjs";
 
 // scripts/ の親を api ディレクトリとみなす。
 const apiDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -65,17 +66,24 @@ const tables = [
     },
 ];
 
-// ローカルD1に SELECT を投げ、結果行を返す。
-function query(sql) {
-    const out = execFileSync("npx", ["wrangler", "d1", "execute", "DB", "--local", "--json", "--command", sql], {
-        cwd: apiDir,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        maxBuffer: 256 * 1024 * 1024,
-    });
-    // stdout は JSON 配列。[ 以降を切り出して解析する(念のため)。
-    const parsed = JSON.parse(out.slice(out.indexOf("[")));
-    return parsed[0].results;
+// ローカルD1の本体SQLiteを単一接続で開いて全マスターデータを読み込む
+function loadRawData() {
+    const db = openLocalDatabase(apiDir, { readonly: true });
+
+    try {
+        const rawData = {}; // テーブルごとの取得行配列
+
+        for (const table of tables) {
+            process.stderr.write(`読み込み中: ${table.name}\n`);
+            rawData[table.name] = db
+                .prepare(`SELECT ${table.columns.join(", ")} FROM ${table.name} ORDER BY ${table.order};`)
+                .all();
+        }
+
+        return rawData;
+    } finally {
+        db.close();
+    }
 }
 
 // SQLリテラルへ変換（文字列はシングルクォートを二重化、非有限数値は例外で停止）
@@ -148,14 +156,7 @@ const VOLATILE_COLUMNS = new Set(["created_at", "updated_at"]);
 
 // ローカルD1からマスターデータを読み込みseed SQLを書き出す
 function main() {
-    const rawData = {};
-
-    for (const table of tables) {
-        process.stderr.write(`読み込み中: ${table.name}\n`);
-        rawData[table.name] = query(
-            `SELECT ${table.columns.join(", ")} FROM ${table.name} ORDER BY ${table.order};`,
-        );
-    }
+    const rawData = loadRawData();
 
     // 親が存在しない子行・孤立パーツを除外してFK違反を防ぐ
     const { data, orphans } = filterOrphanRows(rawData);

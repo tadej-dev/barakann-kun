@@ -41,7 +41,44 @@ export default defineConfig({
 
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
+    },
+  },
+
+  build: {
+    // 初期チャンク肥大化を抑え、長期immutableキャッシュの再利用効率を高める
+    rollupOptions: {
+      output: {
+        // ライブラリ単位でベンダーチャンクを分割
+        manualChunks(id) {
+          // node_modules外のアプリコードはViteの自動分割へ任せる
+          if (!id.includes("node_modules")) {
+            return undefined
+          }
+
+          // UIプリミティブをreact本体より先に判定して独立チャンクへ分離
+          if (id.includes("/@base-ui/")) {
+            return "vendor-base-ui"
+          }
+
+          // ドラッグ並び替えと数値アニメーションをreact本体より先に判定して独立チャンクへ分離
+          if (id.includes("/@dnd-kit/") || id.includes("/@number-flow/")) {
+            return "vendor-interactions"
+          }
+
+          // React本体・ルーター・Queryを共通ベンダーへ集約
+          if (
+            id.includes("/node_modules/react/") ||
+            id.includes("/node_modules/react-dom/") ||
+            id.includes("/node_modules/react-router/") ||
+            id.includes("/node_modules/@tanstack/react-query/")
+          ) {
+            return "vendor-react"
+          }
+
+          return "vendor"
+        },
+      },
     },
   },
 

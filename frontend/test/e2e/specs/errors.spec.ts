@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import { deleteE2eSessions } from "../fixtures/database"
+import { deleteE2eSessionByToken } from "../fixtures/database"
 import { openConfigSidebar } from "../fixtures/server"
 import { resetBrowserState } from "../fixtures/storage"
 import { expect, test } from "../fixtures/test"
@@ -220,8 +220,13 @@ test.describe("構成のエラー表示", () => {
         await auth.login()
         await expect(header.accountMenuButton).toBeVisible()
 
-        // E2E用D1からセッション行を直接削除して実環境のセッション失効を再現
-        deleteE2eSessions()
+        // 現在のブラウザセッションCookieからトークンを取り出し該当行だけを削除
+        const cookies = await page.context().cookies()
+        const sessionCookie = cookies.find((cookie) =>
+            cookie.name === "authjs.session-token" ||
+            cookie.name === "__Secure-authjs.session-token")
+        expect(sessionCookie?.value).toBeTruthy()
+        deleteE2eSessionByToken(sessionCookie!.value)
 
         // リロード時の実セッションAPI応答を捕捉して正規化レスポンスを確認
         const sessionResponsePromise = page.waitForResponse((response) =>

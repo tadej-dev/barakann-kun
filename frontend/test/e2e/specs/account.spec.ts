@@ -1,4 +1,4 @@
-import { resetE2eUserData } from "../fixtures/database"
+import { deleteE2eUserDataById } from "../fixtures/database"
 import type { MockGoogleProfile } from "../fixtures/multiuser"
 import { resetBrowserState } from "../fixtures/storage"
 import { expect, test } from "../fixtures/test"
@@ -10,14 +10,37 @@ const ACCOUNT_SPEC_PROFILE: MockGoogleProfile = {
     email: "e2e-account-spec@example.com",
 }
 
+// 現在のセッションAPIからログイン中のユーザーIDを取得
+async function fetchCurrentUserId(page: import("@playwright/test").Page): Promise<string> {
+    const session = await page.evaluate(async () => {
+        const response = await fetch("/api/auth/session")
+        return response.json() as Promise<{ user?: { id?: string } | null }>
+    })
+
+    // ユーザーIDが取れなければテスト対象だけを特定できないため停止
+    if (!session.user?.id) {
+        throw new Error("ログイン中ユーザーのIDを取得できませんでした")
+    }
+
+    return session.user.id
+}
+
 // 表示名変更とアカウント削除の実実行フローを検証
 test.describe("アカウント設定（表示名変更・アカウント削除）", () => {
-    // 各テスト後にブラウザ状態とテスト用D1ユーザーデータを確実に初期化
+    let createdUserId: string | null = null // afterEachで削除する対象ユーザーID
+
+    // 各テスト後にブラウザ状態と対象ユーザーのデータだけを確実に初期化
     test.afterEach(async ({ page }) => {
+        const targetUserId = createdUserId
+        createdUserId = null
+
         try {
             await resetBrowserState(page)
         } finally {
-            resetE2eUserData()
+            // ログイン成功済みの対象ユーザーのみを削除して他テストへの干渉を防止
+            if (targetUserId) {
+                deleteE2eUserDataById(targetUserId)
+            }
         }
     })
 
@@ -29,6 +52,7 @@ test.describe("アカウント設定（表示名変更・アカウント削除�
     }) => {
         await page.goto("/")
         await auth.loginAs(ACCOUNT_SPEC_PROFILE)
+        createdUserId = await fetchCurrentUserId(page)
 
         // アカウントメニューから表示名変更ダイアログを開く
         await header.openAccountMenu()
@@ -58,6 +82,7 @@ test.describe("アカウント設定（表示名変更・アカウント削除�
     }) => {
         await page.goto("/")
         await auth.loginAs(ACCOUNT_SPEC_PROFILE)
+        createdUserId = await fetchCurrentUserId(page)
 
         // アカウントメニューから削除確認ダイアログを開く
         await header.openAccountMenu()

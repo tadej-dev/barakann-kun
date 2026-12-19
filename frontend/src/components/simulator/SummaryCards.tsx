@@ -1,8 +1,9 @@
 import type {Modifier} from "@dnd-kit/core"
 import NumberFlow from "@number-flow/react"
 import {GripVertical, Info} from "lucide-react"
-import {useMemo, useState} from "react"
+import {lazy, Suspense, useMemo, useState} from "react"
 
+import {ChunkErrorBoundary} from "@/components/common/ChunkErrorBoundary"
 import {Badge} from "@/components/reui/badge"
 import {Frame, FramePanel} from "@/components/reui/frame"
 import {
@@ -10,10 +11,7 @@ import {
     SortableItem,
     SortableItemHandle,
 } from "@/components/reui/sortable"
-import {
-    TotalsBreakdownDialog,
-    type TotalsBreakdownMetric,
-} from "@/components/simulator/TotalsBreakdownDialog"
+import type {TotalsBreakdownMetric} from "@/components/simulator/TotalsBreakdownDialog"
 import {Button} from "@/components/ui/button"
 import {
     Progress,
@@ -35,6 +33,12 @@ import {
 import {getPartDisplayName} from "@/features/simulator/partDisplay"
 import type {SelectedParts} from "@/features/simulator/simulatorTypes"
 import {cn} from "@/lib/utils"
+
+// 内訳ダイアログは開かれたときだけ読み込んで初期バンドルを軽量化
+const TotalsBreakdownDialog = lazy(() =>
+    import("@/components/simulator/TotalsBreakdownDialog").then((module) => ({
+        default: module.TotalsBreakdownDialog,
+    })))
 
 // サマリーカード3枚の並び替え識別子（構成名・完成重量・合計金額）
 type SummaryCardId = "config" | "weight" | "price"
@@ -551,12 +555,18 @@ export function SummaryCards({
                 </Sortable>
             </Frame>
 
-            <TotalsBreakdownDialog
-                open={isBreakdownOpen}
-                metric={breakdownMetric}
-                breakdown={totalsBreakdown}
-                onOpenChange={setIsBreakdownOpen}
-            />
+            {isBreakdownOpen && (
+                <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                        <TotalsBreakdownDialog
+                            open={isBreakdownOpen}
+                            metric={breakdownMetric}
+                            breakdown={totalsBreakdown}
+                            onOpenChange={setIsBreakdownOpen}
+                        />
+                    </Suspense>
+                </ChunkErrorBoundary>
+            )}
         </>
     )
 }

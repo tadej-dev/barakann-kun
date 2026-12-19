@@ -11,8 +11,9 @@ import {
     X,
 } from "lucide-react"
 import {NavLink, useNavigate} from "react-router"
-import {useState} from "react"
+import {lazy, Suspense, useState} from "react"
 
+import {ChunkErrorBoundary} from "@/components/common/ChunkErrorBoundary"
 import {
     Avatar,
     AvatarFallback,
@@ -27,12 +28,23 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {GoogleIcon} from "@/features/auth/GoogleIcon"
-import {AccountDeleteDialog} from "@/features/auth/AccountDeleteDialog"
-import {LogoutSaveDialog} from "@/features/auth/LogoutSaveDialog"
-import {DisplayNameDialog} from "@/features/auth/DisplayNameDialog"
 import {useAuth} from "@/features/auth/useAuth"
 import {cn} from "@/lib/utils"
 import {useLogoutWithSave} from "@/features/auth/useLogoutWithSave"
+
+// ヘッダー内ダイアログは表示条件を満たしたときだけ遅延読み込み
+const AccountDeleteDialog = lazy(() =>
+    import("@/features/auth/AccountDeleteDialog").then((module) => ({
+        default: module.AccountDeleteDialog,
+    })))
+const LogoutSaveDialog = lazy(() =>
+    import("@/features/auth/LogoutSaveDialog").then((module) => ({
+        default: module.LogoutSaveDialog,
+    })))
+const DisplayNameDialog = lazy(() =>
+    import("@/features/auth/DisplayNameDialog").then((module) => ({
+        default: module.DisplayNameDialog,
+    })))
 
 // ユーザー名からアバター用の頭文字を作成
 function getUserInitials(displayName: string): string {
@@ -306,30 +318,48 @@ export function Header() {
                 </div>
             </div>
 
-            <DisplayNameDialog
-                key={nameDialogKey}
-                open={isNameDialogOpen && status === "authenticated"}
-                currentName={user?.displayName ?? ""}
-                onSubmit={updateDisplayName}
-                onDismiss={() => setIsNameDialogOpen(false)}
-            />
+            {isNameDialogOpen && status === "authenticated" && (
+                <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                        <DisplayNameDialog
+                            key={nameDialogKey}
+                            open
+                            currentName={user?.displayName ?? ""}
+                            onSubmit={updateDisplayName}
+                            onDismiss={() => setIsNameDialogOpen(false)}
+                        />
+                    </Suspense>
+                </ChunkErrorBoundary>
+            )}
 
-            <LogoutSaveDialog
-                status={logoutSaveStatus}
-                failureKind={logoutSaveFailureKind}
-                errorMessage={logoutSaveError}
-                onRetry={() => void retry()}
-                onSkip={() => void skipSaveAndLogout()}
-                onCancel={cancel}
-            />
+            {logoutSaveStatus !== "idle" && (
+                <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                        <LogoutSaveDialog
+                            status={logoutSaveStatus}
+                            failureKind={logoutSaveFailureKind}
+                            errorMessage={logoutSaveError}
+                            onRetry={() => void retry()}
+                            onSkip={() => void skipSaveAndLogout()}
+                            onCancel={cancel}
+                        />
+                    </Suspense>
+                </ChunkErrorBoundary>
+            )}
 
-            <AccountDeleteDialog
-                open={isDeleteDialogOpen && status === "authenticated"}
-                isDeleting={isDeletingAccount}
-                errorMessage={errorMessage}
-                onConfirm={() => void handleDeleteAccount()}
-                onDismiss={() => setIsDeleteDialogOpen(false)}
-            />
+            {isDeleteDialogOpen && status === "authenticated" && (
+                <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                        <AccountDeleteDialog
+                            open
+                            isDeleting={isDeletingAccount}
+                            errorMessage={errorMessage}
+                            onConfirm={() => void handleDeleteAccount()}
+                            onDismiss={() => setIsDeleteDialogOpen(false)}
+                        />
+                    </Suspense>
+                </ChunkErrorBoundary>
+            )}
         </header>
     )
 }

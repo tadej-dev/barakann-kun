@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from "@tanstack/react-query"
-import {useMemo, useState} from "react"
+import {lazy, Suspense, useMemo, useState} from "react"
 
 import {fetchCategories} from "@/api/categories"
 import {
@@ -9,7 +9,7 @@ import {
     fetchSavedBuilds,
     type SavedBuild,
 } from "@/api/savedBuilds"
-import {SavedBuildMigrationDialog} from "@/components/simulator/SavedBuildMigrationDialog"
+import {ChunkErrorBoundary} from "@/components/common/ChunkErrorBoundary"
 import {Simulator} from "@/components/simulator/Simulator"
 import {Button} from "@/components/ui/button"
 import {GoogleIcon} from "@/features/auth/GoogleIcon"
@@ -36,6 +36,12 @@ import type {Category} from "@/types/category"
 const EMPTY_CATEGORIES: Category[] = [] // カテゴリー未取得時に使う空配列（参照安定用）
 const EMPTY_SELECTED_IDS: string[] = [] // 移行対象未選択時に使う空配列（参照安定用）
 const EMPTY_SERVER_CONFIGS: SavedBuild[] = [] // サーバー構成未取得時に使う空配列（参照安定用）
+
+// 移行ダイアログはログイン後に移行確認が必要なときだけ遅延読み込み
+const SavedBuildMigrationDialog = lazy(() =>
+    import("@/components/simulator/SavedBuildMigrationDialog").then((module) => ({
+        default: module.SavedBuildMigrationDialog,
+    })))
 
 // シミュレーター画面
 export function SimulatorPage() {
@@ -94,7 +100,7 @@ export function SimulatorPage() {
     // カテゴリー一覧をTanStack Queryで取得（候補取得の入口なので完了まで画面本体を待つ）
     const categoriesQuery = useQuery({
         queryKey: ["categories"],
-        queryFn: fetchCategories,
+        queryFn: ({signal}) => fetchCategories(signal),
         staleTime: Infinity,
     })
 
@@ -476,34 +482,40 @@ export function SimulatorPage() {
                 autoSaveEnabled={!isMigrationDialogOpen}
             />
 
-            <SavedBuildMigrationDialog
-                open={isMigrationDialogOpen}
-                candidates={migrationPlan?.candidates ?? []}
-                remainingSlots={migrationPlan?.remainingSlots ?? 0}
-                replacesInitialConfig={Boolean(migrationPlan?.replaceInitialConfig)}
-                counts={migrationPlan?.counts ?? {duplicate: 0, new: 0, overLimit: 0}}
-                serverConfigs={serverConfigs.map((config) => ({
-                    id: config.id,
-                    name: config.name,
-                    parts: config.parts.length,
-                }))}
-                onDeleteServerConfig={(configId) => void deleteServerConfig(configId)}
-                selectedIds={selectedConfigIds}
-                isSubmitting={isMigrating || isDeletingServerConfig}
-                errorMessage={migrationErrorMessage}
-                onToggle={(configId, checked) => setUserSelectedConfigIds(
-                    (current) => {
-                        // 未編集なら既定の移行対象をベースに増減
-                        const base = current ?? migrationPlan?.defaultSelectedIds ?? []
+            {isMigrationDialogOpen && (
+                <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                        <SavedBuildMigrationDialog
+                            open={isMigrationDialogOpen}
+                            candidates={migrationPlan?.candidates ?? []}
+                            remainingSlots={migrationPlan?.remainingSlots ?? 0}
+                            replacesInitialConfig={Boolean(migrationPlan?.replaceInitialConfig)}
+                            counts={migrationPlan?.counts ?? {duplicate: 0, new: 0, overLimit: 0}}
+                            serverConfigs={serverConfigs.map((config) => ({
+                                id: config.id,
+                                name: config.name,
+                                parts: config.parts.length,
+                            }))}
+                            onDeleteServerConfig={(configId) => void deleteServerConfig(configId)}
+                            selectedIds={selectedConfigIds}
+                            isSubmitting={isMigrating || isDeletingServerConfig}
+                            errorMessage={migrationErrorMessage}
+                            onToggle={(configId, checked) => setUserSelectedConfigIds(
+                                (current) => {
+                                    // 未編集なら既定の移行対象をベースに増減
+                                    const base = current ?? migrationPlan?.defaultSelectedIds ?? []
 
-                        return checked
-                            ? [...base, configId]
-                            : base.filter((id) => id !== configId)
-                    },
-                )}
-                onConfirm={() => void migrateSelectedConfigs()}
-                onDismiss={dismissMigrationDialog}
-            />
+                                    return checked
+                                        ? [...base, configId]
+                                        : base.filter((id) => id !== configId)
+                                },
+                            )}
+                            onConfirm={() => void migrateSelectedConfigs()}
+                            onDismiss={dismissMigrationDialog}
+                        />
+                    </Suspense>
+                </ChunkErrorBoundary>
+            )}
         </>
     )
 }

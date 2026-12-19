@@ -201,13 +201,13 @@ export async function deleteAllServerBuilds(page: Page): Promise<void> {
 // テスト後の後片付けとして、ログイン中なら保存構成を空へ戻す
 export async function clearAccountBuildsAfterTest(
     page: Page,
-): Promise<void> {
+): Promise<boolean> {
     // ログイン状態の確認を兼ねた保存構成一覧の応答
     const response = await page.request.get("/api/builds")
 
-    // 未ログインならアカウントの構成を操作できないため終了
+    // 未ログインならアカウントの構成を操作できないため未清掃として終了
     if (response.status() === 401) {
-        return
+        return false
     }
 
     expect(response.ok()).toBe(true)
@@ -215,6 +215,8 @@ export async function clearAccountBuildsAfterTest(
     const builds = parseServerBuilds(await response.json())
 
     await deleteServerBuilds(page, builds)
+
+    return true
 }
 
 // 構成が1件も無ければサーバーに初期構成を用意させる
@@ -692,18 +694,36 @@ export async function reloadServerMode(
     await openConfigSidebar(configList)
 }
 
+// ログイン中のサーバーモードを開き直す際の省略オプション
+export type OpenServerModeOptions = {
+    cookies?: Awaited<ReturnType<ReturnType<Page["context"]>["cookies"]>> // 事前ログイン済みのCookie一覧
+    skipInitialDelete?: boolean // afterEachで削除済みのときに先頭の全削除を省略
+}
+
 // ログイン中のサーバーモードを構成1だけの状態で開く
 export async function openServerMode(
     context: ServerModeContext,
+    options: OpenServerModeOptions = {},
 ): Promise<void> {
     const { page, header, simulatorPage, configList, auth } = context
     await resetBrowserState(page)
-    await simulatorPage.goto()
 
-    // モックGoogle経由のログイン
-    await auth.login()
-    // 前のテストが残した保存構成を削除
-    await deleteAllServerBuilds(page)
+    // 事前ログイン済みCookieがある場合はOAuth往復を省いてセッションを再利用
+    if (options.cookies && options.cookies.length > 0) {
+        await page.context().addCookies(options.cookies)
+        await simulatorPage.goto()
+        await expect(header.accountMenuButton).toBeVisible({ timeout: 20_000 })
+    } else {
+        await simulatorPage.goto()
+        // モックGoogle経由のログイン
+        await auth.login()
+    }
+
+    // afterEachで清掃済みでなければ前のテストが残した保存構成を削除
+    if (!options.skipInitialDelete) {
+        await deleteAllServerBuilds(page)
+    }
+
     // 表示順の取得が空にならないよう初期構成を用意
     await ensureInitialServerConfig(page)
     // 構成1だけのサーバー状態で画面を作り直す

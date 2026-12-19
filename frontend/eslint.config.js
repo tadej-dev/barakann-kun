@@ -12,6 +12,7 @@ export default defineConfig([
   // ビルド結果とE2E生成物の除外設定
   globalIgnores([
     "dist", // Viteのビルド結果
+    "coverage", // Vitestのカバレッジ出力
     "playwright-report", // PlaywrightのHTMLレポート
     "test-results", // Playwrightの失敗時成果物
   ]),

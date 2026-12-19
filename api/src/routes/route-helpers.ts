@@ -7,7 +7,9 @@ import {
     verifyCsrfToken,
 } from "../auth/csrf"
 
-export const PUBLIC_CATALOG_CACHE_CONTROL = "public, max-age=3600" // 公開カタログ用の1時間キャッシュ指示
+// 公開カタログ用のキャッシュ指示（1時間鮮度・24時間再検証猶予）
+export const PUBLIC_CATALOG_CACHE_CONTROL =
+    "public, max-age=3600, stale-while-revalidate=86400"
 export const NO_STORE_CACHE_CONTROL = "no-store" // ユーザー固有・認証API用のキャッシュ禁止指示
 export const MAX_JSON_BODY_BYTES = 64 * 1024 // 変更系JSON本文の最大サイズ（64 KB）
 

@@ -14,7 +14,11 @@ import {
     SavedBuildLimitExceededError,
     isMissingSavedBuildSchemaError,
 } from "../src/db/saved-build-repository"
-import {applyMigrations, createSqliteD1} from "./support/sqlite-d1"
+import {
+    applyMigrations,
+    createMigratedSqliteD1,
+    createSqliteD1,
+} from "./support/sqlite-d1"
 
 // テストで使うログイン済みユーザーのID
 const USER_ID = "user-integration"
@@ -27,9 +31,8 @@ const fixture = JSON.parse(readFileSync(
 
 // マイグレーション適用済みのSQLiteとD1互換のデータベース、テストユーザーを用意
 function createDatabase() {
-    const {database, sqlite} = createSqliteD1()
+    const {database, sqlite} = createMigratedSqliteD1()
 
-    applyMigrations(sqlite)
     sqlite.prepare(
         `INSERT INTO users (id, display_name, created_at, updated_at)
          VALUES (?, ?, ?, ?)`,

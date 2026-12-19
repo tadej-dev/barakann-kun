@@ -13,89 +13,171 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # PRでドキュメントやテンプレートのみ変更された場合は重いチェックを省略するための判定
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: filter
+        run: |
+          # pushや差分取得に失敗した場合は安全側で全チェックを実行
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! CHANGED=$(git diff --no-renames --name-only HEAD^1 HEAD 2>/dev/null); then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$CHANGED" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.github/ISSUE_TEMPLATE/|^\.github/pull_request_template\.md$)' || true)
+          if [ -n "$NON_DOCS" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   frontend:
+    needs: [changes]
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: needs.changes.outputs.code == 'true'
+        uses: actions/checkout@v4
+      - if: needs.changes.outputs.code == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+      - if: needs.changes.outputs.code == 'true'
+        run: npm ci
       # 本番依存に既知の脆弱性が入らないよう、CIでも監査する。
-      - run: npm audit --omit=dev --audit-level=high
-      - run: npm run lint
+      - if: needs.changes.outputs.code == 'true'
+        run: npm audit --omit=dev --audit-level=high
+      - if: needs.changes.outputs.code == 'true'
+        run: npm run lint
       # テストと同時にカバレッジを計測し、検証済みの範囲をログに残す。
-      - run: npm run test:coverage
-      - run: npm run build
+      - if: needs.changes.outputs.code == 'true'
+        run: npm run test:coverage
+      - if: needs.changes.outputs.code == 'true'
+        run: npm run build
       # E2Eのspec・fixture・設定の型エラーもCIで検出する。
-      - run: npm run e2e:typecheck
+      - if: needs.changes.outputs.code == 'true'
+        run: npm run e2e:typecheck
+      - if: needs.changes.outputs.code != 'true'
+        working-directory: .
+        run: echo "ドキュメントのみの変更のためfrontendチェックを省略"
 
   api:
+    needs: [changes]
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: needs.changes.outputs.code == 'true'
+        uses: actions/checkout@v4
+      - if: needs.changes.outputs.code == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: api/package-lock.json
-      - run: npm ci
+      - if: needs.changes.outputs.code == 'true'
+        run: npm ci
       # 本番依存に既知の脆弱性が入らないよう、CIでも監査する。
-      - run: npm audit --omit=dev --audit-level=high
-      - run: npm run typecheck
+      - if: needs.changes.outputs.code == 'true'
+        run: npm audit --omit=dev --audit-level=high
+      - if: needs.changes.outputs.code == 'true'
+        run: npm run typecheck
       # テストと同時にカバレッジを計測し、検証済みの範囲をログに残す
-      - run: npm run test:coverage
+      - if: needs.changes.outputs.code == 'true'
+        run: npm run test:coverage
       # マスターデータの欠落・不整合を検知する。監査はローカルD1を参照するため、先にマイグレーションを適用する。
-      - run: npm run db:migrate:local
-      - run: npm run master:audit
+      - if: needs.changes.outputs.code == 'true'
+        run: npm run db:migrate:local
+      - if: needs.changes.outputs.code == 'true'
+        run: npm run master:audit
+      - if: needs.changes.outputs.code != 'true'
+        working-directory: .
+        run: echo "ドキュメントのみの変更のためapiチェックを省略"
 
   e2e-shard:
-    name: e2e (${{ matrix.project }} ${{ matrix.shard }}/2)
+    needs: [changes]
+    name: e2e (${{ matrix.project }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        project: [chromium, mobile]
-        shard: [1, 2]
+        include:
+          - project: chromium-guest
+            workers: 2
+          - project: mobile-guest
+            workers: 2
+          - project: chromium-auth
+            workers: 1
+          - project: mobile-auth
+            workers: 1
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: needs.changes.outputs.code == 'true'
+        uses: actions/checkout@v4
+      - if: needs.changes.outputs.code == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: |
             frontend/package-lock.json
             api/package-lock.json
-      - run: npm ci
-      - run: npm ci --prefix ../api
-      # ブラウザのダウンロード時間を短縮するため、Playwrightのキャッシュを使う。
-      - uses: actions/cache@v4
+      - if: needs.changes.outputs.code == 'true'
+        run: npm ci
+      - if: needs.changes.outputs.code == 'true'
+        run: npm ci --prefix ../api
+      # 初期化済みE2E用D1スナップショットをキャッシュし、4ジョブ分の毎回マイグレーションを省略
+      - if: needs.changes.outputs.code == 'true'
+        uses: actions/cache@v4
+        with:
+          path: api/.wrangler/e2e-cache
+          key: ${{ runner.os }}-e2e-d1-${{ hashFiles('api/migrations/*.sql', 'api/wrangler.jsonc', 'frontend/test/e2e/scripts/prepare-db.mjs') }}
+      # ブラウザバイナリのダウンロード時間を短縮するため、Playwrightのキャッシュを使う
+      - if: needs.changes.outputs.code == 'true'
+        id: playwright-cache
+        uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
-      - run: npx playwright install --with-deps chromium
-      # APIとフロントをPlaywrightが起動し、E2E専用DBで4並列実行
-      - run: CI=1 npm run e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
-      - if: failure()
+      - if: needs.changes.outputs.code == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: needs.changes.outputs.code == 'true' && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      # guestは2ワーカー並列、authはDB共有のため1ワーカー直列の4プロジェクト分割で実行
+      - if: needs.changes.outputs.code == 'true'
+        run: CI=1 E2E_WORKERS=${{ matrix.workers }} npm run e2e -- --project=${{ matrix.project }}
+      - if: failure() && needs.changes.outputs.code == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ matrix.project }}-${{ matrix.shard }}
+          name: playwright-report-${{ matrix.project }}
           path: |
             frontend/playwright-report
             frontend/test-results
           retention-days: 7
+      - if: needs.changes.outputs.code != 'true'
+        working-directory: .
+        run: echo "ドキュメントのみの変更のためE2Eチェックを省略"
 
   # mainブランチ保護の必須チェック名「e2e」を維持するための集約ジョブ
   e2e:

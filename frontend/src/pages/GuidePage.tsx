@@ -1,4 +1,4 @@
-import {AUTO_SAVE_DELAY_MS} from "@/features/simulator/useConfigAutoSave"
+import {AUTO_SAVE_DELAY_MS} from "@/features/simulator/autoSaveConstants"
 
 // 自動保存までの待ち時間（秒）
 const AUTO_SAVE_DELAY_SECONDS = AUTO_SAVE_DELAY_MS / 1000
