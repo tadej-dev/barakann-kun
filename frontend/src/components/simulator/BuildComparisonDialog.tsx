@@ -4,7 +4,7 @@ import {useQuery} from "@tanstack/react-query"
 import {useMemo, useState} from "react"
 
 import {fetchPartsByIds} from "@/api/parts"
-import {Badge} from "@/components/ui/badge"
+import {Badge} from "@/components/reui/badge"
 import {Button} from "@/components/ui/button"
 import {Checkbox} from "@/components/ui/checkbox"
 import {
@@ -54,6 +54,9 @@ type BuildComparisonDialogProps = {
     builds: ComparisonBuild[]
     categories: Category[]
     renderTrigger?: (props: BuildComparisonTriggerProps) => React.ReactNode // 比較対象の構成
+    defaultOpen?: boolean // 初期状態でダイアログを開いたままにするか
+    hideTrigger?: boolean // 呼び出し側でトリガーボタンを描画する場合に内部ボタンを隠すか
+    onClose?: () => void // ダイアログが閉じられた際の通知
 }
 
 // 価格を日本円の整数表記へ変換する書式
@@ -112,9 +115,14 @@ export function BuildComparisonDialog({
     builds,
     categories,
     renderTrigger,
+    defaultOpen = false,
+    hideTrigger = false,
+    onClose,
 }: BuildComparisonDialogProps) {
-    const [open, setOpen] = useState(false) // 比較ダイアログを開いているか
-    const [selectedKeys, setSelectedKeys] = useState<string[]>([]) // 比較対象に選んだ構成キー(最大4件)
+    const [open, setOpen] = useState(defaultOpen) // 比較ダイアログを開いているか
+    const [selectedKeys, setSelectedKeys] = useState<string[]>(() =>
+        // 初期表示で開く場合は先頭2件を初期選択
+        defaultOpen ? builds.slice(0, 2).map((build) => build.key) : []) // 比較対象に選んだ構成キー(最大4件)
     const selectedBuilds = useMemo(() => builds.filter((build) => // 選択済みキーに対応する構成(最大4件)
         selectedKeys.includes(build.key),
     ), [builds, selectedKeys])
@@ -212,6 +220,11 @@ export function BuildComparisonDialog({
         }
 
         setOpen(nextOpen)
+
+        // 遅延マウントした呼び出し側がアンマウントできるよう閉鎖を通知
+        if (!nextOpen && onClose) {
+            onClose()
+        }
     }
 
     // 開くボタンの状態は既定ボタンと差し替えボタンで共通にする
@@ -226,7 +239,7 @@ export function BuildComparisonDialog({
 
     return (
         <>
-            {renderTrigger ? renderTrigger(triggerProps) : (
+            {!hideTrigger && (renderTrigger ? renderTrigger(triggerProps) : (
                 <Button
                     type="button"
                     size="sm"
@@ -239,7 +252,7 @@ export function BuildComparisonDialog({
                     <Columns3 />
                     比較
                 </Button>
-            )}
+            ))}
 
             <Dialog open={open} onOpenChange={changeOpen}>
                 <DialogContent className="max-h-[90vh] max-w-6xl overflow-y-auto">
@@ -347,9 +360,11 @@ export function BuildComparisonDialog({
 
                                             return (
                                                 <td key={build.key} className="border-b px-3 py-2">
-                                                    <Badge variant={diagnosis.incompatibleCount > 0
-                                                        ? "destructive"
-                                                        : "secondary"}
+                                                    <Badge
+                                                        variant={diagnosis.incompatibleCount > 0
+                                                            ? "destructive-light"
+                                                            : "secondary"}
+                                                        radius="full"
                                                     >
                                                         {diagnosis.incompatibleCount > 0
                                                             ? `不一致 ${diagnosis.incompatibleCount}件`

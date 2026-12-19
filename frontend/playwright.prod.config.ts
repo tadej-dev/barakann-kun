@@ -8,10 +8,8 @@ const SERVER_START_TIMEOUT_MS = 180_000 // D1初期化とwrangler dev起動を�
 
 // ビルド済みfrontend/distをwrangler devから直接配信するための起動コマンド
 const PROD_SERVER_COMMAND = [
-    // 専用D1を初期化し、frontend/dist/index.htmlの存在を確認
+    // frontend/dist/index.htmlの存在を確認し、D1キャッシュ共有で専用D1を準備
     "node ../frontend/test/e2e/scripts/prepare-prod-db.mjs",
-    // 非対話で専用D1へマイグレーションを適用
-    `CI=1 npm run db:migrate:local -- --persist-to ${E2E_PROD_PERSIST_TO}`,
     // Viteを経由せずwrangler devだけで静的資産とAPIを同一オリジン配信
     `npx wrangler dev --local --port 8789 --persist-to ${E2E_PROD_PERSIST_TO} --env-file ${E2E_ENV_FILE}`,
 ].join(" && ")

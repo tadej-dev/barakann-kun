@@ -11,8 +11,9 @@ import {
     X,
 } from "lucide-react"
 import {NavLink, useNavigate} from "react-router"
-import {useState} from "react"
+import {lazy, Suspense, useRef, useState} from "react"
 
+import {ChunkErrorBoundary} from "@/components/common/ChunkErrorBoundary"
 import {
     Avatar,
     AvatarFallback,
@@ -27,12 +28,23 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {GoogleIcon} from "@/features/auth/GoogleIcon"
-import {AccountDeleteDialog} from "@/features/auth/AccountDeleteDialog"
-import {LogoutSaveDialog} from "@/features/auth/LogoutSaveDialog"
-import {DisplayNameDialog} from "@/features/auth/DisplayNameDialog"
 import {useAuth} from "@/features/auth/useAuth"
 import {cn} from "@/lib/utils"
 import {useLogoutWithSave} from "@/features/auth/useLogoutWithSave"
+
+// ヘッダー内ダイアログは表示条件を満たしたときだけ遅延読み込み
+const AccountDeleteDialog = lazy(() =>
+    import("@/features/auth/AccountDeleteDialog").then((module) => ({
+        default: module.AccountDeleteDialog,
+    })))
+const LogoutSaveDialog = lazy(() =>
+    import("@/features/auth/LogoutSaveDialog").then((module) => ({
+        default: module.LogoutSaveDialog,
+    })))
+const DisplayNameDialog = lazy(() =>
+    import("@/features/auth/DisplayNameDialog").then((module) => ({
+        default: module.DisplayNameDialog,
+    })))
 
 // ユーザー名からアバター用の頭文字を作成
 function getUserInitials(displayName: string): string {
@@ -79,6 +91,7 @@ export function Header() {
     const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false) // アカウント削除の確認ダイアログを開いているか
     const [isNameDialogOpen, setIsNameDialogOpen] = useState(false) // 表示名変更ダイアログを開いているか
     const [nameDialogKey, setNameDialogKey] = useState(0) // 開くたびに値を変え、ダイアログの入力内容を現在の表示名から始め直す
+    const accountMenuTriggerRef = useRef<HTMLButtonElement>(null) // 閉鎖後の復帰先（アカウントメニューボタン）
 
     // 表示名の変更ダイアログを開く
     function openNameDialog() {
@@ -142,6 +155,7 @@ export function Header() {
 
                             <DropdownMenu>
                                 <DropdownMenuTrigger
+                                    ref={accountMenuTriggerRef}
                                     type="button"
                                     className="group flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 p-1 pr-2 text-left text-white shadow-xs transition-colors hover:border-slate-600 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-sky-400/40"
                                 >
@@ -306,30 +320,50 @@ export function Header() {
                 </div>
             </div>
 
-            <DisplayNameDialog
-                key={nameDialogKey}
-                open={isNameDialogOpen && status === "authenticated"}
-                currentName={user?.displayName ?? ""}
-                onSubmit={updateDisplayName}
-                onDismiss={() => setIsNameDialogOpen(false)}
-            />
+            {isNameDialogOpen && status === "authenticated" && (
+                <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                        <DisplayNameDialog
+                            key={nameDialogKey}
+                            open
+                            currentName={user?.displayName ?? ""}
+                            onSubmit={updateDisplayName}
+                            onDismiss={() => setIsNameDialogOpen(false)}
+                        />
+                    </Suspense>
+                </ChunkErrorBoundary>
+            )}
 
-            <LogoutSaveDialog
-                status={logoutSaveStatus}
-                failureKind={logoutSaveFailureKind}
-                errorMessage={logoutSaveError}
-                onRetry={() => void retry()}
-                onSkip={() => void skipSaveAndLogout()}
-                onCancel={cancel}
-            />
+            {logoutSaveStatus !== "idle" && (
+                <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                        <LogoutSaveDialog
+                            status={logoutSaveStatus}
+                            failureKind={logoutSaveFailureKind}
+                            errorMessage={logoutSaveError}
+                            onRetry={() => void retry()}
+                            onSkip={() => void skipSaveAndLogout()}
+                            onCancel={cancel}
+                            returnFocusRef={accountMenuTriggerRef}
+                        />
+                    </Suspense>
+                </ChunkErrorBoundary>
+            )}
 
-            <AccountDeleteDialog
-                open={isDeleteDialogOpen && status === "authenticated"}
-                isDeleting={isDeletingAccount}
-                errorMessage={errorMessage}
-                onConfirm={() => void handleDeleteAccount()}
-                onDismiss={() => setIsDeleteDialogOpen(false)}
-            />
+            {isDeleteDialogOpen && status === "authenticated" && (
+                <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                        <AccountDeleteDialog
+                            open
+                            isDeleting={isDeletingAccount}
+                            errorMessage={errorMessage}
+                            onConfirm={() => void handleDeleteAccount()}
+                            onDismiss={() => setIsDeleteDialogOpen(false)}
+                            returnFocusRef={accountMenuTriggerRef}
+                        />
+                    </Suspense>
+                </ChunkErrorBoundary>
+            )}
         </header>
     )
 }

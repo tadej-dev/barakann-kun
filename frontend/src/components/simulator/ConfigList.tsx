@@ -9,9 +9,10 @@ import {
     Plus,
     Trash2,
 } from "lucide-react"
-import type {ReactNode} from "react"
+import {lazy, Suspense, useState, type ReactNode} from "react"
 
 import type {SavedBuild} from "@/api/savedBuilds"
+import {ChunkErrorBoundary} from "@/components/common/ChunkErrorBoundary"
 import {Badge} from "@/components/reui/badge"
 import {
     Frame,
@@ -24,10 +25,7 @@ import {
     SortableItem,
     SortableItemHandle,
 } from "@/components/reui/sortable"
-import {
-    BuildComparisonDialog,
-    type ComparisonBuild,
-} from "@/components/simulator/BuildComparisonDialog"
+import type {ComparisonBuild} from "@/components/simulator/BuildComparisonDialog"
 import {ConfigListDialogs} from "@/components/simulator/config-list/ConfigListDialogs"
 import {ConfigListNotices} from "@/components/simulator/config-list/ConfigListNotices"
 import {Button} from "@/components/ui/button"
@@ -55,6 +53,12 @@ import type {ConfigCollection} from "@/features/simulator/useConfigCollection"
 import {useConfigListController} from "@/features/simulator/useConfigListController"
 import {cn} from "@/lib/utils"
 import type {Category} from "@/types/category"
+
+// 比較ダイアログはボタンを押したときだけ読み込んで初期バンドルを軽量化
+const BuildComparisonDialog = lazy(() =>
+    import("@/components/simulator/BuildComparisonDialog").then((module) => ({
+        default: module.BuildComparisonDialog,
+    })))
 
 // 構成選択バーのプロパティ
 type ConfigListProps = {
@@ -98,6 +102,7 @@ export function ConfigList({
         orderedConfigs,
         totalSavedCount,
     } = collection
+    const [isComparisonOpen, setIsComparisonOpen] = useState(false) // 比較ダイアログの開閉状態
 
     const controller = useConfigListController({
         collection,
@@ -174,27 +179,23 @@ export function ConfigList({
                             追加
                         </Button>
 
-                        <BuildComparisonDialog
-                            builds={comparisonBuilds}
-                            categories={categories}
-                            renderTrigger={({disabled, title, onOpen}) => (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    className="bg-card"
-                                    disabled={disabled}
-                                    title={title}
-                                    onClick={onOpen}
-                                >
-                                    <Columns3
-                                        className="size-4"
-                                        aria-hidden="true"
-                                    />
-                                    比較
-                                </Button>
-                            )}
-                        />
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="bg-card"
+                            disabled={comparisonBuilds.length < 2}
+                            title={comparisonBuilds.length < 2
+                                ? "比較には2件以上の構成が必要です"
+                                : "複数構成を比較"}
+                            onClick={() => setIsComparisonOpen(true)}
+                        >
+                            <Columns3
+                                className="size-4"
+                                aria-hidden="true"
+                            />
+                            比較
+                        </Button>
 
                         <Button
                             type="button"
@@ -445,6 +446,20 @@ export function ConfigList({
             </Frame>
 
             <ConfigListDialogs controller={controller} />
+
+            {isComparisonOpen && (
+                <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                        <BuildComparisonDialog
+                            builds={comparisonBuilds}
+                            categories={categories}
+                            defaultOpen
+                            hideTrigger
+                            onClose={() => setIsComparisonOpen(false)}
+                        />
+                    </Suspense>
+                </ChunkErrorBoundary>
+            )}
         </>
     )
 }

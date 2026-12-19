@@ -12,7 +12,11 @@ import {
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-const E2E_PERSIST_TO = ".wrangler/e2e" // E2E専用D1の永続化先（apiディレクトリ基準）
+const E2E_PERSIST_TO = ".wrangler/e2e" // E2E専用D1の既定永続化先（apiディレクトリ基準）
+const ALLOWED_PERSIST_DIRS = new Set([ // 誤削除を防ぐために許可する永続化先一覧
+    ".wrangler/e2e",
+    ".wrangler/e2e-prod",
+])
 const E2E_CACHE_DIR = ".wrangler/e2e-cache" // 初期化済みDBのキャッシュ保存先（api基準）
 const FRONTEND_DIST = "../frontend/dist" // wrangler devが要求する空dist配置先
 const HASH_LENGTH = 16 // キャッシュディレクトリ名に使うSHA-256先頭文字数
@@ -72,8 +76,8 @@ export function computeE2eMigrationHash(apiDir) {
     return hash.digest("hex").slice(0, HASH_LENGTH)
 }
 
-// 削除・複製先が想定のE2E専用ディレクトリと完全一致するか検証
-function assertSafeE2ePaths(apiDir) {
+// 削除・複製先が許可済みのE2E専用ディレクトリと完全一致するか検証
+function assertSafeE2ePaths(apiDir, persistTo) {
     const resolvedApiDir = path.resolve(apiDir) // 正規化後のapiディレクトリ絶対パス
     // api以外から実行された場合は、誤った場所を削除しないよう停止
     if (path.basename(resolvedApiDir) !== "api") {
@@ -82,8 +86,13 @@ function assertSafeE2ePaths(apiDir) {
         )
     }
 
-    const persistDir = path.resolve(resolvedApiDir, E2E_PERSIST_TO) // E2E専用D1ディレクトリ
-    const expectedPersistDir = path.resolve(resolvedApiDir, ".wrangler", "e2e") // 期待する永続化先
+    // 許可リスト外の永続化先は誤削除防止のため即停止
+    if (!ALLOWED_PERSIST_DIRS.has(persistTo)) {
+        throw new Error(`許可されていないE2E用DBの永続化先です: ${persistTo}`)
+    }
+
+    const persistDir = path.resolve(resolvedApiDir, persistTo) // 対象E2E専用D1ディレクトリ
+    const expectedPersistDir = path.resolve(resolvedApiDir, ...persistTo.split("/")) // 期待する永続化先
     const cacheRootDir = path.resolve(resolvedApiDir, E2E_CACHE_DIR) // キャッシュ親ディレクトリ
     const expectedCacheRootDir = path.resolve(
         resolvedApiDir,
@@ -132,10 +141,17 @@ function cleanupOldCaches(cacheRootDir, activeHash) {
 }
 
 // E2E専用D1をキャッシュ複製またはマイグレーション適用で準備
-export function prepareE2eDatabase(apiDir = process.cwd()) {
-    const { persistDir, cacheRootDir } = assertSafeE2ePaths(apiDir) // 検証済みディレクトリ
+export function prepareE2eDatabase(
+    apiDir = process.cwd(),
+    { persistTo = E2E_PERSIST_TO, ensureEmptyDist = true } = {},
+) {
+    const { persistDir, cacheRootDir } = assertSafeE2ePaths(apiDir, persistTo) // 検証済みディレクトリ
     rmSync(persistDir, { recursive: true, force: true })
-    mkdirSync(path.resolve(apiDir, FRONTEND_DIST), { recursive: true })
+
+    // 通常E2Eではwrangler devが要求する空distを用意（本番スモークでは既存ビルド資産を維持）
+    if (ensureEmptyDist) {
+        mkdirSync(path.resolve(apiDir, FRONTEND_DIST), { recursive: true })
+    }
 
     const hash = computeE2eMigrationHash(apiDir) // マイグレーション内容と設定のハッシュ
     const cacheDir = path.join(cacheRootDir, hash) // 今回のハッシュに対応するキャッシュ先
@@ -150,7 +166,7 @@ export function prepareE2eDatabase(apiDir = process.cwd()) {
     console.log(`[E2E] D1の永続化先を初期化しマイグレーション適用: ${persistDir}`)
     const migrateResult = spawnSync(
         "npm",
-        ["run", "db:migrate:local", "--", "--persist-to", E2E_PERSIST_TO],
+        ["run", "db:migrate:local", "--", "--persist-to", persistTo],
         {
             cwd: apiDir,
             env: { ...process.env, CI: "1" },

@@ -21,6 +21,7 @@ function createPart(overrides: Partial<Part> & {id: number; categoryKey: string}
         weight: overrides.weight ?? 200,
         price: overrides.price ?? 10000,
         modelYear: overrides.modelYear,
+        edition: overrides.edition,
         specifications: overrides.specifications ?? {},
         includedItems: overrides.includedItems ?? [],
         blockedCategoryKeys: overrides.blockedCategoryKeys ?? [],
@@ -158,5 +159,57 @@ describe("useCandidatePartsTable", () => {
         })
         expect(result.current.hasActiveFilters).toBe(true)
         expect(result.current.candidateRows).toEqual([])
+    })
+
+    // 事前正規化済みの検索対象で全角・半角・年式・エディションを絞り込み、ソート切替後も維持
+    it("NFKC正規化・年式・エディション検索がソート切替後も正しく機能", () => {
+        const parts: Part[] = [
+            createPart({
+                id: 1,
+                categoryKey: "frame",
+                brandName: "BrandA",
+                name: "S-Works Tarmac SL8",
+                modelName: "Tarmac",
+                edition: "Gen 5",
+                modelYear: 2026,
+                price: 800000,
+            }),
+            createPart({
+                id: 2,
+                categoryKey: "frame",
+                brandName: "BrandB",
+                name: "Venge Pro",
+                modelName: "Venge",
+                edition: "Team",
+                modelYear: 2024,
+                price: 600000,
+            }),
+        ]
+        const {result} = renderHook(() =>
+            useCandidatePartsTable(parts, new Map(), undefined, "frame"),
+        )
+
+        // 全角英数でも半角名に一致
+        act(() => {
+            result.current.setSearchQuery("ＴＡＲＭＡＣ")
+        })
+        expect(result.current.candidateRows.map((row) => row.activePart.id)).toEqual([1])
+
+        // 年式で絞り込み後にソート方向を切り替えても結果を維持
+        act(() => {
+            result.current.setSearchQuery("２０２４")
+        })
+        expect(result.current.candidateRows.map((row) => row.activePart.id)).toEqual([2])
+
+        act(() => {
+            result.current.changeSort("price")
+        })
+        expect(result.current.candidateRows.map((row) => row.activePart.id)).toEqual([2])
+
+        // editionの空白・大小文字ゆれにも一致
+        act(() => {
+            result.current.setSearchQuery("gen 5")
+        })
+        expect(result.current.candidateRows.map((row) => row.activePart.id)).toEqual([1])
     })
 })

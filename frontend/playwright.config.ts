@@ -16,6 +16,29 @@ const API_START_COMMAND = [
     `npx wrangler dev --local --port 8797 --persist-to ${E2E_PERSIST_TO} --env-file ${E2E_ENV_FILE}`,
 ].join(" && ")
 
+const GUEST_SPECS = [ // DB書込やモックGoogleに依存しない非認証spec一覧
+    "**/api.spec.ts",
+    "**/comparison.spec.ts",
+    "**/configs.spec.ts",
+    "**/navigation.spec.ts",
+    "**/responsive.spec.ts",
+    "**/simulator.spec.ts",
+    "**/smoke.spec.ts",
+]
+const AUTH_SPECS = [ // 認証・DB状態・モックGoogleを使う直列spec一覧
+    "**/a11y.spec.ts",
+    "**/account.spec.ts",
+    "**/auth-migration.spec.ts",
+    "**/errors.spec.ts",
+    "**/journey.spec.ts",
+    "**/logout.spec.ts",
+    "**/logout-failures.spec.ts",
+    "**/migration-edge.spec.ts",
+    "**/server-configs.spec.ts",
+]
+// 未指定時は安全に直列(1)、guest単独実行時などはE2E_WORKERSで並列度を指定
+const E2E_WORKERS = Number(process.env.E2E_WORKERS) || 1
+
 // PlaywrightのE2E設定
 export default defineConfig({
     // E2Eテストの配置先
@@ -24,8 +47,8 @@ export default defineConfig({
     testIgnore: ["**/prod/**"],
     // 認証用モックの起動とDBの初期化をテスト前に実行
     globalSetup: "./test/e2e/global-setup.ts",
-    // DBを共有するため、テストを1プロセスで直列実行
-    workers: 1,
+    // 既定は1ワーカー直列、並列安全なguestプロジェクトでは環境変数で拡張
+    workers: E2E_WORKERS,
     // CIでは.onlyの残存を失敗にし、手元では再試行しない
     forbidOnly: Boolean(process.env.CI),
     // CIでは一時的な失敗を再試行
@@ -43,14 +66,30 @@ export default defineConfig({
     },
     // ローカルでは一覧表示とHTMLレポートを出す
     reporter: [["list"], ["html", { open: "never" }]],
-    // デスクトップとスマホ幅の両方で確認
+    // 非認証テストの並列グループと認証テストの直列グループをデスクトップ・スマホで分割
     projects: [
         {
-            name: "chromium",
+            name: "chromium-guest",
+            testMatch: GUEST_SPECS,
+            fullyParallel: true,
             use: { ...devices["Desktop Chrome"] },
         },
         {
-            name: "mobile",
+            name: "mobile-guest",
+            testMatch: GUEST_SPECS,
+            fullyParallel: true,
+            use: { ...devices["Pixel 7"] },
+        },
+        {
+            name: "chromium-auth",
+            testMatch: AUTH_SPECS,
+            fullyParallel: false,
+            use: { ...devices["Desktop Chrome"] },
+        },
+        {
+            name: "mobile-auth",
+            testMatch: AUTH_SPECS,
+            fullyParallel: false,
             use: { ...devices["Pixel 7"] },
         },
     ],

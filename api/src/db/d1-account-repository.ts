@@ -4,20 +4,20 @@ import type {
     UpdateDisplayNameResult,
 } from "./account-repository"
 
-// 表示順マイグレーション前のD1でもアカウント削除を止めないための判定
-function isMissingConfigOrderTableError(error: unknown): boolean {
+// 表示順テーブルのマイグレーション不足だけを切り分ける判定
+function isMissingSavedBuildOrdersTableError(error: unknown): boolean {
     // Error以外はテーブル不足の判定対象外
     if (!(error instanceof Error)) {
         return false
     }
 
-    // 表示順テーブルの不足を検出
+    // saved_builds不足を誤認しないようsaved_build_ordersテーブルのみ一致させる
     if (/no such table:\s*saved_build_orders/i.test(error.message)) {
         return true
     }
 
     // D1がSQLiteエラーをcauseへ包む場合もあるため原因を再帰的に確認
-    return isMissingConfigOrderTableError(
+    return isMissingSavedBuildOrdersTableError(
         (error as Error & {cause?: unknown}).cause,
     )
 }
@@ -62,7 +62,7 @@ export class D1AccountRepository implements AccountRepository {
             results = await this.database.batch(statements)
         } catch (error) {
             // 表示順テーブル以外の失敗は呼び出し元へ伝える
-            if (!isMissingConfigOrderTableError(error)) {
+            if (!isMissingSavedBuildOrdersTableError(error)) {
                 throw error
             }
 

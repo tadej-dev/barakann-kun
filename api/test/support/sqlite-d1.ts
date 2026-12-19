@@ -40,19 +40,32 @@ class SqliteStatement {
         return this.runSync()
     }
 
-    // バッチ内で同期的に実行
+    // バッチ内で同期的に実行（RETURNING句がある場合は結果行も返す）
     runSync() {
-        const result = this.database
-            .prepare(this.sql)
-            .run(...this.parameters)
+        const statement = this.database.prepare(this.sql) // 実行対象のプリペアドステートメント
 
-        return {success: true, meta: {changes: result.changes}}
+        // SELECT系とRETURNING句付き更新系を区別してD1のbatch応答形式へ合わせる
+        if (statement.reader) {
+            const results = statement.all(...this.parameters)
+            const isReturningMutation =
+                /^\s*(INSERT|UPDATE|DELETE)\b/i.test(this.sql) &&
+                /\bRETURNING\b/i.test(this.sql)
+
+            return {
+                results,
+                success: true,
+                meta: {changes: isReturningMutation ? results.length : 0},
+            }
+        }
+
+        const result = statement.run(...this.parameters)
+
+        return {results: [], success: true, meta: {changes: result.changes}}
     }
 }
 
-// D1と同じ形でSQLiteを操作できるデータベースを作る
-export function createSqliteD1() {
-    const sqlite = new Database(":memory:")
+// 既存SQLiteインスタンスへD1互換ラッパーを付与
+function wrapSqliteD1(sqlite: Database.Database) {
     // D1と同じく外部キーを有効にする
     sqlite.pragma("foreign_keys = ON")
 
@@ -82,10 +95,74 @@ export function createSqliteD1() {
     return {database: database as unknown as D1Database, sqlite}
 }
 
+// D1と同じ形でSQLiteを操作できるデータベースを作る
+export function createSqliteD1() {
+    const sqlite = new Database(":memory:")
+
+    return wrapSqliteD1(sqlite)
+}
+
 // 適用対象マイグレーションの範囲指定（ファイル名の先頭プレフィックスで絞り込み）
 export type ApplyMigrationsOptions = {
     from?: string // 適用を開始するファイル名のプレフィックス（指定値以上を含める）
     upTo?: string // 適用を終了するファイル名のプレフィックス（指定値以下を含める）
+}
+
+// キャッシュ済みのマイグレーションファイル1件分
+type MigrationEntry = {
+    file: string // マイグレーションSQLのファイル名
+    sql: string // マイグレーションSQL本文
+}
+
+let cachedMigrations: MigrationEntry[] | null = null // プロセス内で再利用するマイグレーション一覧
+let cachedMigratedSnapshot: Buffer | null = null // 全マイグレーション適用済みSQLiteのスナップショット
+
+// マイグレーションSQL一覧と本文を1回だけ読み込んでキャッシュ
+function loadMigrationEntries(): MigrationEntry[] {
+    // 読み込み済みならディスクI/Oを省いて再利用
+    if (cachedMigrations) {
+        return cachedMigrations
+    }
+
+    const currentDir = path.dirname(fileURLToPath(import.meta.url)) // 補助モジュールの配置先
+    const migrationsDir = path.resolve(currentDir, "../../migrations") // マイグレーション配置先
+    const files = readdirSync(migrationsDir)
+        .filter((file) => file.endsWith(".sql"))
+        .sort() // 適用順を固定する昇順ファイル一覧
+
+    cachedMigrations = files.map((file) => ({
+        file,
+        sql: readFileSync(path.join(migrationsDir, file), "utf8"),
+    }))
+
+    return cachedMigrations
+}
+
+// 全マイグレーション適用済みのSQLiteスナップショットを1回だけ構築してキャッシュ
+function getMigratedSnapshotBuffer(): Buffer {
+    // 構築済みのスナップショットがあれば複製元として返す
+    if (cachedMigratedSnapshot) {
+        return cachedMigratedSnapshot
+    }
+
+    const base = new Database(":memory:")
+
+    try {
+        base.pragma("foreign_keys = ON")
+        applyMigrations(base)
+        cachedMigratedSnapshot = base.serialize()
+    } finally {
+        base.close()
+    }
+
+    return cachedMigratedSnapshot
+}
+
+// 全マイグレーション適用済みスナップショットから独立したSQLiteとD1互換DBを複製
+export function createMigratedSqliteD1() {
+    const sqlite = new Database(getMigratedSnapshotBuffer())
+
+    return wrapSqliteD1(sqlite)
 }
 
 // マイグレーションを名前順に適用（範囲指定がある場合は一致範囲だけ実行）
@@ -93,28 +170,23 @@ export function applyMigrations(
     sqlite: Database.Database,
     options?: ApplyMigrationsOptions,
 ) {
-    const currentDir = path.dirname(fileURLToPath(import.meta.url))
-    const migrationsDir = path.resolve(currentDir, "../../migrations")
-    const files = readdirSync(migrationsDir)
-        .filter((file) => file.endsWith(".sql"))
-        .sort()
-        .filter((file) => {
-            // 開始プレフィックスが指定されている場合は指定値未満のファイルを除外
-            if (options?.from && file.slice(0, options.from.length) < options.from) {
-                return false
-            }
+    const entries = loadMigrationEntries().filter(({file}) => {
+        // 開始プレフィックスが指定されている場合は指定値未満のファイルを除外
+        if (options?.from && file.slice(0, options.from.length) < options.from) {
+            return false
+        }
 
-            // 終了プレフィックスが指定されている場合は指定値超のファイルを除外
-            if (options?.upTo && file.slice(0, options.upTo.length) > options.upTo) {
-                return false
-            }
+        // 終了プレフィックスが指定されている場合は指定値超のファイルを除外
+        if (options?.upTo && file.slice(0, options.upTo.length) > options.upTo) {
+            return false
+        }
 
-            return true
-        })
+        return true
+    })
 
-    for (const file of files) {
-        sqlite.exec(readFileSync(path.join(migrationsDir, file), "utf8"))
+    for (const entry of entries) {
+        sqlite.exec(entry.sql)
     }
 
-    return files
+    return entries.map((entry) => entry.file)
 }

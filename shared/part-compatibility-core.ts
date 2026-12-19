@@ -632,6 +632,69 @@ function normalizeNumericSpecificationValue(value: string) {
     return numbers.map(String).join(",")
 }
 
+// 正規化したカテゴリーペアキーを生成（順序を問わず同じキーにする）
+function createCategoryPairKey(
+    firstCategory: string,
+    secondCategory: string,
+): string {
+    return firstCategory < secondCategory
+        ? `${firstCategory}|${secondCategory}`
+        : `${secondCategory}|${firstCategory}`
+}
+
+// カテゴリーペア単位で絞り込み済みの判定ルール束
+type CategoryPairRules = {
+    equality: EqualityRule[] // 一致判定ルール一覧
+    limit: LimitRule[] // 上限判定ルール一覧
+    range: RangeRule[] // 範囲判定ルール一覧
+    incompatibility: IncompatibilityRule[] // 非互換判定ルール一覧
+}
+
+// 全判定ルールをカテゴリーペアキーごとに事前索引化
+function buildRulesByCategoryPair(): Map<string, CategoryPairRules> {
+    const index = new Map<string, CategoryPairRules>() // カテゴリーペア別のルール束
+
+    // 該当ペアのルール束を取得（未作成なら空配列で登録）
+    function getBucket(categories: readonly [string, string]): CategoryPairRules {
+        const key = createCategoryPairKey(categories[0], categories[1])
+        let bucket = index.get(key)
+
+        // 初出のカテゴリーペアだけ新しい配列束を作成
+        if (!bucket) {
+            bucket = {
+                equality: [],
+                limit: [],
+                range: [],
+                incompatibility: [],
+            }
+            index.set(key, bucket)
+        }
+
+        return bucket
+    }
+
+    for (const rule of EQUALITY_RULES) {
+        getBucket(rule.categories).equality.push(rule)
+    }
+
+    for (const rule of LIMIT_RULES) {
+        getBucket(rule.categories).limit.push(rule)
+    }
+
+    for (const rule of RANGE_RULES) {
+        getBucket(rule.categories).range.push(rule)
+    }
+
+    for (const rule of INCOMPATIBILITY_RULES) {
+        getBucket(rule.categories).incompatibility.push(rule)
+    }
+
+    return index
+}
+
+// 起動時に1回だけ生成するカテゴリーペア別ルール索引
+const RULES_BY_CATEGORY_PAIR = buildRulesByCategoryPair()
+
 // 2つのカテゴリーが指定の組か判定
 function hasCategoryPair(
     firstCategory: string,
@@ -2277,15 +2340,25 @@ export function compareParts(
         return result
     }
 
+    // 同じカテゴリー同士はルール対象外のため早期に未判定へ返す
+    if (candidateCategory === selectedCategory) {
+        return combinePairResults([])
+    }
+
+    // 該当するカテゴリーペアのルール束だけを索引から取得
+    const pairRules = RULES_BY_CATEGORY_PAIR.get(
+        createCategoryPairKey(candidateCategory, selectedCategory),
+    )
+
+    // 定義済みルールが存在しないカテゴリーペアは走査せず返す
+    if (!pairRules) {
+        return combinePairResults([])
+    }
+
     // 該当する一致ルールをすべて評価し、結果をまとめる
     const ruleResults: PairCompatibilityResult[] = []
 
-    for (const rule of EQUALITY_RULES) {
-        // 対象外の組み合わせ
-        if (!hasCategoryPair(candidateCategory, selectedCategory, rule.categories)) {
-            continue
-        }
-
+    for (const rule of pairRules.equality) {
         // 機械式ブレーキには油種が無いため、フルードの比較をしない
         if (
             rule.specificationKey === "brake_fluid" &&
@@ -2328,12 +2401,7 @@ export function compareParts(
     }
 
     // 該当する上限ルールをすべて評価し、一致ルールの結果へまとめる
-    for (const rule of LIMIT_RULES) {
-        // 対象外の組み合わせ
-        if (!hasCategoryPair(candidateCategory, selectedCategory, rule.categories)) {
-            continue
-        }
-
+    for (const rule of pairRules.limit) {
         // 上限ルール1件分の判定結果
         const result = compareByLimitRule(
             rule,
@@ -2349,12 +2417,7 @@ export function compareParts(
     }
 
     // 該当する範囲ルールをすべて評価し、一致ルールの結果へまとめる
-    for (const rule of RANGE_RULES) {
-        // 対象外の組み合わせ
-        if (!hasCategoryPair(candidateCategory, selectedCategory, rule.categories)) {
-            continue
-        }
-
+    for (const rule of pairRules.range) {
         // 範囲ルール1件分の判定結果
         const result = compareByRangeRule(
             rule,
@@ -2370,12 +2433,7 @@ export function compareParts(
     }
 
     // 該当する非互換ルールをすべて評価し、一致ルールの結果へまとめる
-    for (const rule of INCOMPATIBILITY_RULES) {
-        // 対象外の組み合わせ
-        if (!hasCategoryPair(candidateCategory, selectedCategory, rule.categories)) {
-            continue
-        }
-
+    for (const rule of pairRules.incompatibility) {
         // 非互換ルール1件分の判定結果
         const result = compareByIncompatibilityRule(
             rule,

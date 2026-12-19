@@ -131,6 +131,21 @@ export function createAuthConfig(
         debug: AUTH_DEBUG === "true",
         // AUTH_URLが設定されている場合だけ基準URLを上書き
         ...(AUTH_URL ? {url: AUTH_URL} : {}),
+        // basePath="/api/auth"とパスなしAUTH_URL併用時に毎リクエスト出る冗長警告だけ抑制
+        logger: {
+            // 他の警告コードはAuth.js既定と同じ形式で出力を維持
+            warn(code) {
+                // @hono/auth-jsがsuppressBasePathWarningを渡せないための限定抑制
+                if (code === "env-url-basepath-redundant") {
+                    return
+                }
+
+                console.warn(
+                    `\x1b[33m[auth][warn][${code}]\x1b[0m`,
+                    "Read more: https://warnings.authjs.dev",
+                )
+            },
+        },
         // テストから渡されたAdapterを優先し通常時だけD1実装を生成
         adapter: adapter ?? createD1AuthAdapter(
             context.env.DB,

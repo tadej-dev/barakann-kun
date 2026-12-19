@@ -355,16 +355,18 @@ export function createApp(dependencies: AppDependencies = {}) {
     // Auth.js標準認証エンドポイント
     app.all("/api/auth/*", authRequestHandler)
 
-    // すべてのAPIから同じカタログRepositoryを参照できるよう登録
-    // APIリクエストごとにカタログリポジトリをContextへ登録
-    app.use("/api/*", async (context, next) => {
+    // カタログAPIリクエストごとにカタログリポジトリをContextへ登録
+    const registerCatalogRepository = async (context: Context<AppEnv>, next: () => Promise<void>) => {
         // テスト用に差し替えられたカタログRepositoryを優先
         const repository = dependencies.catalogRepository
             ?? new D1CatalogRepository(context.env.DB)
 
         context.set("catalogRepository", repository)
         await next()
-    })
+    }
+    app.use("/api/categories", registerCatalogRepository)
+    app.use("/api/parts", registerCatalogRepository)
+    app.use("/api/parts/*", registerCatalogRepository)
 
     // 保存構成APIへD1リポジトリを登録
     const registerSavedBuildRepository = async (context: Context<AppEnv>, next: () => Promise<void>) => {

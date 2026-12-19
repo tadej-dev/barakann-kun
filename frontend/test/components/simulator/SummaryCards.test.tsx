@@ -87,8 +87,8 @@ describe("SummaryCards", () => {
         })
     })
 
-    // 合計金額のⓘから内訳ダイアログを開ける
-    it("ⓘから合計の内訳を開く", () => {
+    // 合計金額のⓘから遅延読み込みの内訳ダイアログを開ける
+    it("ⓘから合計の内訳を開く", async () => {
         render(
             <SummaryCards
                 totalsBreakdown={createBreakdown({
@@ -108,7 +108,7 @@ describe("SummaryCards", () => {
         expect(infoButton.getAttribute("aria-haspopup")).toBe("dialog")
         fireEvent.click(infoButton)
 
-        screen.getByText("合計金額の内訳")
+        await screen.findByText("合計金額の内訳")
         screen.getByText("パーツ本体")
     })
 
