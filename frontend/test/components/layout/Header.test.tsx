@@ -155,7 +155,7 @@ describe("Header", () => {
 
         // アカウントメニューを開くボタン
         const menuButton = screen.getByRole("button", {
-            name: "アカウントメニューを開く",
+            name: /アカウントメニューを開く/,
         })
 
         // 表示名と、表示名の頭文字（アバターのフォールバック）を出す
@@ -174,7 +174,7 @@ describe("Header", () => {
         }))
 
         within(screen.getByRole("button", {
-            name: "アカウントメニューを開く",
+            name: /アカウントメニューを開く/,
         })).getByText("TY")
     })
 
@@ -186,7 +186,7 @@ describe("Header", () => {
         }))
 
         within(screen.getByRole("button", {
-            name: "アカウントメニューを開く",
+            name: /アカウントメニューを開く/,
         })).getByText("JR")
     })
 
@@ -198,7 +198,7 @@ describe("Header", () => {
         }))
 
         within(screen.getByRole("button", {
-            name: "アカウントメニューを開く",
+            name: /アカウントメニューを開く/,
         })).getByText("U")
     })
 
@@ -211,7 +211,7 @@ describe("Header", () => {
         }))
 
         fireEvent.click(
-            screen.getByRole("button", {name: "アカウントメニューを開く"}),
+            screen.getByRole("button", {name: /アカウントメニューを開く/}),
         )
 
         // 処理中はラベルも変わり、3項目とも操作できない
@@ -232,7 +232,7 @@ describe("Header", () => {
         }))
 
         fireEvent.click(
-            screen.getByRole("button", {name: "アカウントメニューを開く"}),
+            screen.getByRole("button", {name: /アカウントメニューを開く/}),
         )
 
         expect(
@@ -277,7 +277,7 @@ describe("Header", () => {
         }))
 
         fireEvent.click(
-            screen.getByRole("button", {name: "アカウントメニューを開く"}),
+            screen.getByRole("button", {name: /アカウントメニューを開く/}),
         )
         fireEvent.click(await screen.findByText("ログアウト"))
 
@@ -297,7 +297,7 @@ describe("Header", () => {
         expect(screen.getByRole("alert").textContent).toContain(
             "ログアウトに失敗しました",
         )
-        screen.getByRole("button", {name: "アカウントメニューを開く"})
+        screen.getByRole("button", {name: /アカウントメニューを開く/})
     })
 
     // エラーが無いときは、警告の領域全体を出さない
@@ -315,7 +315,7 @@ describe("Header", () => {
         renderHeader(createAuthValue({status: "authenticated", user: null}))
 
         expect(
-            screen.queryByRole("button", {name: "アカウントメニューを開く"}),
+            screen.queryByRole("button", {name: /アカウントメニューを開く/}),
         ).toBeNull()
         // 未ログイン向けの導線も出さない（状態は認証済みのため）
         expect(screen.queryByText("Googleでログイン")).toBeNull()

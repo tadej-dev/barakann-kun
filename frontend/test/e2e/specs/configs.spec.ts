@@ -308,12 +308,17 @@ test.describe("構成の管理", () => {
         const sourceHandle = configList.reorderHandle("構成A")
         await expect(sourceHandle).toBeVisible()
 
-        // Spaceでドラッグ開始し、ArrowRightで1つ右へ移動してSpaceで確定
+        // Spaceでドラッグ開始し、ArrowRightで1つ右へ移動したことを確認してからSpaceで確定
+        const initialBox = await sourceItem.boundingBox() // 移動前の構成カード位置
         await sourceHandle.focus()
         await expect(sourceHandle).toBeFocused()
         await page.keyboard.press("Space")
         await expect(sourceItem).toHaveAttribute("data-dragging", "true")
         await page.keyboard.press("ArrowRight")
+        // キーボード移動による座標変化が反映されてからドロップ確定する
+        await expect
+            .poll(async () => (await sourceItem.boundingBox())?.x ?? 0)
+            .toBeGreaterThan(initialBox?.x ?? 0)
         await page.keyboard.press("Space")
 
         // 表示順の更新とlocalStorageへの反映

@@ -144,10 +144,10 @@ export function Header() {
                                 <DropdownMenuTrigger
                                     type="button"
                                     className="group flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 p-1 pr-2 text-left text-white shadow-xs transition-colors hover:border-slate-600 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-sky-400/40"
-                                    aria-label="アカウントメニューを開く"
+                                    aria-label={`${user.displayName}のアカウントメニューを開く`}
                                 >
                                     {/* プロフィール画像は保存していないため、表示名の頭文字を出す */}
-                                    <Avatar className="size-8">
+                                    <Avatar className="size-8" aria-hidden="true">
                                         <AvatarFallback className="bg-sky-100 text-sky-800">
                                             {getUserInitials(user.displayName)}
                                         </AvatarFallback>
