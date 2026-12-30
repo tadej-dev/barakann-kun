@@ -61,4 +61,21 @@ test.describe("スモークテスト", () => {
             navigation.getByRole("link", { name: "プライバシーポリシー" }),
         ).toHaveAttribute("href", "/privacy")
     })
+
+    // faviconの参照と配信結果を確認
+    test("favicon.svgを参照して正しく配信する", async ({ page, request }) => {
+        // トップページを開く
+        await page.goto("/")
+
+        // head内のiconリンク
+        const iconLink = page.locator('link[rel="icon"]')
+        await expect(iconLink).toHaveAttribute("href", "/favicon.svg")
+        await expect(iconLink).toHaveAttribute("type", "image/svg+xml")
+
+        // favicon.svgの配信応答
+        const response = await request.get("/favicon.svg")
+        expect(response.status()).toBe(200)
+        expect(response.headers()["content-type"]).toContain("image/svg+xml")
+        expect(await response.text()).toContain("<svg")
+    })
 })

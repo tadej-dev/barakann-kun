@@ -1,5 +1,4 @@
 import {
-    Bike,
     BookOpen,
     ChevronDown,
     FileText,
@@ -14,6 +13,7 @@ import {NavLink, useNavigate} from "react-router"
 import {lazy, Suspense, useRef, useState} from "react"
 
 import {ChunkErrorBoundary} from "@/components/common/ChunkErrorBoundary"
+import {BrandMark} from "@/components/layout/BrandMark"
 import {
     Avatar,
     AvatarFallback,
@@ -121,9 +121,7 @@ export function Header() {
                         variant="ghost"
                         className="-ml-2 h-10 min-w-0 gap-3 px-2 text-base font-semibold text-white hover:bg-slate-800 hover:text-white"
                     >
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-sky-300 shadow-xs">
-                            <Bike className="size-4" />
-                        </span>
+                        <BrandMark className="size-8 shrink-0 rounded-[8px] ring-1 ring-slate-700" />
 
                         <span className="truncate">
                             barakann-kun
