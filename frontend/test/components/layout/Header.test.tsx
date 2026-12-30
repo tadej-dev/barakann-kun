@@ -328,4 +328,20 @@ describe("Header", () => {
         // 待機表示にも戻さない
         expect(screen.queryByText("認証状態を確認中…")).toBeNull()
     })
+
+    // ブランドボタン内に装飾扱いのブランドマークSVGを配置
+    it("ブランドボタン内に装飾アイコンSVGを含める", () => {
+        renderHeader()
+
+        // トップへ戻るブランドボタン
+        const brandButton = screen.getByRole("button", {
+            name: "barakann-kun シミュレーターへ戻る",
+        })
+        // ブランドマークのSVG要素
+        const mark = brandButton.querySelector("svg")
+
+        expect(mark).not.toBeNull()
+        expect(mark?.getAttribute("aria-hidden")).toBe("true")
+        expect(mark?.getAttribute("viewBox")).toBe("0 0 32 32")
+    })
 })
